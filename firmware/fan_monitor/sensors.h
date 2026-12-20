@@ -10,16 +10,21 @@ static uint16_t micBuf[MIC_N];
 static Adafruit_INA219 ina219;
 static bool mpuOk = false, inaOk = false;
 
-// ---------- INA219: average current over one whole cycle ----------
-static double curSum = 0;
-static uint32_t curN = 0;
-static void inaReset() { curSum = 0; curN = 0; }
+// ---------- INA219: time weighted average current over one whole cycle ----------
+// Readings come at different rates (every 50 ms in a vibration window, every 5 ms while
+// waiting for the laptop), so each reading counts for the time since the previous one.
+static double curSum = 0, curT = 0;      // mA x us, us
+static uint32_t curLast = 0;
+static void inaReset() { curSum = 0; curT = 0; curLast = micros(); }
 static void inaTick() {
   if (!inaOk) return;
-  curSum += ina219.getCurrent_mA();
-  curN++;
+  uint32_t now = micros();
+  double dt = (double)(uint32_t)(now - curLast);
+  curLast = now;
+  curSum += ina219.getCurrent_mA() * dt;
+  curT += dt;
 }
-static float inaAvg() { return curN ? (float)(curSum / curN) : NAN; }
+static float inaAvg() { return curT > 0 ? (float)(curSum / curT) : NAN; }
 
 // ---------- MPU6050 (raw registers, no library needed) ----------
 static void mpuWrite(uint8_t reg, uint8_t val) {
@@ -84,7 +89,7 @@ static bool captureAccel() {
 static void micOn()  { digitalWrite(PIN_MIC_PWR, HIGH); delay(50); }
 static void micOff() { digitalWrite(PIN_MIC_PWR, LOW); }
 
-// One second of sound, 4,000 samples.
+// 0.25 s of sound, 1,000 samples at 4,000 a second.
 static void captureMic() {
   const uint32_t period = 1000000UL / MIC_HZ;
   uint32_t t = micros();

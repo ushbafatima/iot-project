@@ -11,7 +11,7 @@ A small device (**ESP32-S3**) watches a **fan** and works out whether it's healt
 The device decides by itself as much as possible, and uses Wi-Fi as little as possible, because **Wi-Fi is what drains the battery**. It climbs a "help ladder" only as far as it needs to:
 
 1. **Step 1: vibration.** The device feels the fan's vibration (MPU6050) and makes a guess with a small model. If it's sure enough, it stops here.
-2. **Step 2: sound.** If it's not sure, it switches the microphone on for 1 second (MAX4466) and guesses again with a second small model. If it's now sure enough, it stops here.
+2. **Step 2: sound.** If it's not sure, it switches the microphone on for 0.25 seconds (MAX4466) and guesses again with a second small model. If it's now sure enough, it stops here.
 3. **Step 3: laptop.** If it's still not sure, it sends 16 summary numbers to the laptop over Wi-Fi (MQTT). A bigger model on the laptop answers.
 
 ## 2. What's new (our novelty)
@@ -67,7 +67,7 @@ The public datasets have different faults (for example misalignment). That's fin
 
 ### The 16 numbers (features)
 
-Calculated the same way in the firmware (`firmware/fan_monitor/fan_features.h`) and in Python. Vibration uses 1 second at 1,000 readings per second. Sound uses 1 second at 4,000 readings per second.
+Calculated the same way in the firmware (`firmware/fan_monitor/fan_features.h`) and in Python. Vibration uses 1 second at 1,000 readings per second. Sound uses 0.25 seconds at 4,000 readings per second (1,000 readings). Ushba tested this on MaFaulDa: tree 2 macro F1 0.870 at 0.25 s against 0.866 at 1 s, and the mic step costs about 68 mJ instead of 239 mJ.
 
 | # | Name | Meaning |
 |---|---|---|

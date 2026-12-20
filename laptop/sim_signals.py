@@ -16,7 +16,7 @@ with normal, which is what makes the ladder climb to the mic or the laptop.
 import numpy as np
 
 ACC_HZ, ACC_N = 1000, 1000
-MIC_HZ, MIC_N = 4000, 1000          # 0.25 s of sound
+MIC_HZ, MIC_N = 4000, 1000          # 0.25 s of sound (same as MIC_N in fan_config.h)
 G = 8192.0                          # counts per g
 BLADES = 7
 
