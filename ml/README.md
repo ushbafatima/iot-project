@@ -8,6 +8,7 @@ The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, P
 |---|---|---|
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
+| `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
 ## How to run
 
@@ -28,3 +29,32 @@ python ml/prepare_mafaulda.py
 | `data/features/mafaulda_group0.csv` … `group4.csv` | The 16 numbers per window, in the same CSV format as `laptop/record.py`, one file per speed group |
 
 Labels: `0 normal, 1 imbalance, 2 misalignment`. Speed groups: `0` slowest … `4` fastest.
+
+## Scoring (`score_results.py`)
+
+```powershell
+python ml/score_results.py --demo                       # made-up table, checks the script itself
+python ml/score_results.py data/results/results_*.csv   # real results
+```
+
+**Results table format.** CSV, one row per test window:
+
+| Column | What it is |
+|---|---|
+| `version` | `V1`, `V2`, `V3`, `V4` or `NOMIC` |
+| `true` | true label |
+| `step` | which step decided: `1` vibration, `2` mic, `3` laptop |
+| `pred` | predicted label |
+| `mJ` | energy the device used for this window (from `laptop/energy_model.py`) |
+| `group` | optional: the speed group, for the per-group table |
+
+Every version must be tested on the **same** windows, or the comparison isn't fair (the script warns if they aren't).
+
+**What it gives** (in `data/results/`):
+- `scores.csv`: per version, the macro F1, accuracy, mJ per window, % decided by each step, and Wi-Fi messages per 100 windows
+- `scores_by_group.csv`: macro F1 per speed group
+- `accuracy_vs_energy.png` and `steps.png`
+- The success checks from `docs/PROJECT_PLAN.md` section 5, each printed as PASS, FAIL or SKIP:
+  - "within 2%" = at most 0.02 F1 below
+  - "about the same accuracy" = within 0.01 F1
+  - "about the same energy" = within 5%
