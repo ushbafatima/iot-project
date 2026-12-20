@@ -2,6 +2,8 @@
 
 The software proof on a public dataset (MaFaulDa, `docs/PROJECT_PLAN.md` Part 1), and the same code on our fan's recordings (Phase 5c).
 
+**Picking this up? Start with [HANDOVER.md](HANDOVER.md)**: what's done and the next steps for the fan.
+
 ## One command
 
 ```powershell
