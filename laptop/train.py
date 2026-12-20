@@ -62,10 +62,10 @@ Xf12, Xf16, yf = fit[ACC_FEATURES].values, fit[FEATURES].values, fit["label"].va
 Xc12, Xc16, yc = cal[ACC_FEATURES].values, cal[FEATURES].values, cal["label"].values
 
 # ---------- 2. models ----------
-tree1 = DecisionTreeClassifier(max_depth=4, min_samples_leaf=8, random_state=0).fit(Xf12, yf)
-tree2 = DecisionTreeClassifier(max_depth=5, min_samples_leaf=8, random_state=0).fit(Xf16, yf)
-rf12 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, random_state=0).fit(Xf12, yf)
-rf16 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, random_state=0).fit(Xf16, yf)
+tree1 = DecisionTreeClassifier(max_depth=4, min_samples_leaf=8, class_weight="balanced", random_state=0).fit(Xf12, yf)
+tree2 = DecisionTreeClassifier(max_depth=5, min_samples_leaf=8, class_weight="balanced", random_state=0).fit(Xf16, yf)
+rf12 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced", random_state=0).fit(Xf12, yf)
+rf16 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced", random_state=0).fit(Xf16, yf)
 
 c1, conf1 = tree_out_batch(tree1, Xc12)
 c2, conf2 = tree_out_batch(tree2, Xc16)
@@ -114,8 +114,8 @@ for v in VERSIONS:
           f"{(step == 2).mean():6.1%}  {(step == 3).mean():6.1%}   {energy.mean():7.0f}")
 
 # Final laptop forests use all the data (the laptop's model isn't what t and u were tuned on)
-rf12 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, random_state=0).fit(df[ACC_FEATURES].values, df["label"].values)
-rf16 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, random_state=0).fit(df[FEATURES].values, df["label"].values)
+rf12 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced", random_state=0).fit(df[ACC_FEATURES].values, df["label"].values)
+rf16 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced", random_state=0).fit(df[FEATURES].values, df["label"].values)
 
 
 # ---------- 5. export ----------
