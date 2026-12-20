@@ -1,7 +1,17 @@
+
+# Editors / OS
+# Python
+# Raw recordings and other big data files
+*.pyc
+.DS_Store
+.idea/
 .venv/
+.vscode/
+Thumbs.db
 __pycache__/
+data/
 laptop/data/
 laptop/logs/
 laptop/models/
 laptop/results.png
-.DS_Store
+venv/
