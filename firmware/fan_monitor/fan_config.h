@@ -27,7 +27,7 @@
 #define ACC_HZ  1000        // MPU6050 reads per second
 #define ACC_N   1000        // 1 second window
 #define MIC_HZ  4000        // mic samples per second
-#define MIC_N   4000        // 1 second of sound
+#define MIC_N   1000        // 0.25 s of sound (step 2)
 
 // =============================================================
 //  Labels (keep the same order in laptop/common.py)
@@ -35,9 +35,20 @@
 #define N_LABELS 5
 static const char *LABELS[N_LABELS] = {"normal", "imbalance", "obstruction", "blocked", "off"};
 
-// Version 1: edge only (tree 1 always decides)
-// Version 2: cloud only (every window goes to the laptop)
-// Version 3: tree 1, then laptop if unsure
-// Version 4: full ladder: tree 1, then mic + tree 2, then laptop
-#define DEFAULT_VERSION    4
-#define DEFAULT_THRESHOLD  0.80f
+// Version 1: vibration only, never climbs
+// Version 2: every window's 12 vibration numbers go to the laptop (rf12)
+// Version 3: vibration, then the laptop (12 numbers, rf12) if tree 1 conf < t. No mic
+// Version 4: full ladder. tree 1; if conf < t: mic + tree 2; if conf2 < u: laptop (16 numbers, rf16)
+// Version 5: same code as version 4, with the 2 LEARNED numbers from thresholds.h
+#define DEFAULT_VERSION  5
+#define DEFAULT_T        0.80f    // rule 1, fixed (v3, v4): when to listen
+#define DEFAULT_U        0.80f    // rule 2, fixed (v4): when to ask the laptop
+
+// The radio is only used for: offloads, an alert when the fan's state changes,
+// and one small summary every SUMMARY_EVERY windows. Nothing is sent per window.
+#define DEFAULT_SUMMARY_EVERY 60
+#define ALERT_AGREE           3     // windows in a row that must agree before an alert
+
+// Measure mode (command m): 4 step measurements with the INA219
+#define MEASURE_RUNS    20        // windows, mic steps and round trips per measurement
+#define MEASURE_IDLE_S  20        // seconds of idle with WiFi on

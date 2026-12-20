@@ -94,6 +94,7 @@ static bool offload(uint32_t id, const float *f, int n, int &cls, float &conf) {
   for (int i = 0; i < n && k < (int)sizeof(msg) - 20; i++)
     k += snprintf(msg + k, sizeof(msg) - k, ",%.6g", f[i]);
   verdictReady = false;
+  inaTick();
   if (!mqtt.publish("fan/features", msg)) return false;
   uint32_t t0 = millis();
   while (millis() - t0 < 2000) {

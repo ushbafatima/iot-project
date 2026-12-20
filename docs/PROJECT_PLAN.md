@@ -10,9 +10,9 @@ A small device (**ESP32-S3**) watches a **fan** and works out whether it's healt
 
 The device decides by itself as much as possible, and uses Wi-Fi as little as possible, because **Wi-Fi is what drains the battery**. It climbs a "help ladder" only as far as it needs to:
 
-1. **Step 1: vibration.** The device feels the fan's vibration (MPU6050) and makes a guess with a small model (tree 1). If that's good enough, it stops here.
-2. **Step 2: sound.** If not, it switches the microphone (MAX4466) on for a short time and guesses again with a second small model (tree 2). If that's good enough, it stops here.
-3. **Step 3: laptop.** If it's still not good enough, it sends 16 summary numbers to the laptop over Wi-Fi (MQTT). A bigger model on the laptop (Random Forest) answers.
+1. **Step 1: vibration.** The device feels the fan's vibration (MPU6050) and makes a guess with a small model (tree 1). If it's sure enough, it stops here.
+2. **Step 2: sound.** If it's not sure, it switches the microphone on for 0.25 seconds (MAX4466) and guesses again with a second small model (tree 2). If it's now sure enough, it stops here.
+3. **Step 3: laptop.** If it's still not sure, it sends 16 summary numbers to the laptop over Wi-Fi (MQTT). A bigger model on the laptop (Random Forest) answers.
 
 ## 2. What's new (our novelty)
 
@@ -73,7 +73,7 @@ The public dataset has different faults (for example misalignment). That's fine:
 
 ### The 16 numbers (features)
 
-Calculated the same way in the firmware (`firmware/fan_monitor/fan_features.h`) and in Python (`laptop/sim_features.py`). Vibration uses 1 second at 1,000 readings per second. Sound uses **0.25 seconds** at 4,000 readings per second (1,000 readings), after a 50 ms warm-up. Why 0.25 s: on MaFaulDa it is as accurate as 1 s (tree 2 F1 0.870 vs 0.866), and it keeps the mic step cheap (about 68 mJ). 1 s would cost about 239 mJ, more than asking the laptop (150 mJ), which would break the ladder.
+Calculated the same way in the firmware (`firmware/fan_monitor/fan_features.h`) and in Python (`laptop/sim_features.py`). Vibration uses 1 second at 1,000 readings per second. Sound uses 0.25 seconds at 4,000 readings per second (1,000 readings). Ushba tested this on MaFaulDa: tree 2 macro F1 0.870 at 0.25 s against 0.866 at 1 s, and the mic step costs about 68 mJ instead of 239 mJ. (1 s would cost more than asking the laptop, 150 mJ, which would break the ladder.)
 
 | # | Name | Meaning |
 |---|---|---|
