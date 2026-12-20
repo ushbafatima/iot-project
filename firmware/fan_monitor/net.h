@@ -109,6 +109,8 @@ static bool offload(uint32_t id, const float *f, int n, int &cls, float &conf) {
   return false;
 }
 
-static void publishStatus(const char *msg) {
-  if (mqttEnsure()) mqtt.publish("fan/status", msg);
+// Sends one small message (alert or summary). Returns true if it went out.
+static bool netPublish(const char *topic, const char *msg) {
+  if (!mqttEnsure()) return false;
+  return mqtt.publish(topic, msg);
 }

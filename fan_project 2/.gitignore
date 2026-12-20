@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+laptop/data/
+laptop/logs/
+laptop/models/
+laptop/results.png
+.DS_Store

@@ -1,24 +1,30 @@
 # Ushba's task: the live dashboard
 
-**Time:** about 30 minutes. **Hardware:** none.
+**Time:** about 30 to 45 minutes. **Hardware:** none. **Models:** none needed.
 
-You'll finish `laptop/dashboard.py`: a window that shows live what the fan monitor is doing. The real ESP32 S3 is with Danish, so you'll test with `fake_s3.py`. It sends exactly the same messages the real board sends, so if your dashboard works with the fake, it works with the real one.
+You'll finish `laptop/dashboard.py`: a window that shows what the fan monitor is doing.
 
-The MQTT part of `dashboard.py` is already done. You only write the `draw()` function at the bottom.
+The edge only talks when it has to, so the dashboard is built from three kinds of messages:
+
+- **alerts:** the fan's state changed
+- **summaries:** sent every N windows
+- **offloads:** the edge asked the laptop
+
+You'll test with `fake_s3.py`. It sends exactly the same messages as the real edge, and answers its own offloads like the laptop would.
+
+The MQTT part of `dashboard.py` is done. You only write the `draw()` function at the bottom.
 
 ---
 
-## 1. Get the code (5 min)
-
-Danish adds you to the GitHub repo first. Then:
+## 1. Get the code
 
 ```bash
-git clone <repo-url>
-cd <repo-folder>
+git checkout main
+git pull
 git checkout -b ushba/dashboard
 ```
 
-## 2. Install (5 min)
+## 2. Install
 
 **Mac:**
 
@@ -32,7 +38,7 @@ pip install -r requirements.txt
 
 **Windows:**
 
-1. Install Python from python.org. Tick "Add Python to PATH".
+1. Install Python 3.9 or newer from python.org. Tick "Add Python to PATH".
 2. Install Mosquitto from mosquitto.org/download.
 3. In the `laptop` folder:
 
@@ -42,51 +48,55 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-## 3. Run it (3 Terminal windows, all inside `laptop/`)
+## 3. Run it (3 terminals, all inside `laptop/`)
 
-| Window | Command |
+| Terminal | Command |
 |---|---|
 | 1, the broker | Mac: `$(brew --prefix)/sbin/mosquitto -c mosquitto.conf -v`. Windows: `"C:\Program Files\mosquitto\mosquitto.exe" -c mosquitto.conf -v` |
-| 2, the fake board | `python fake_s3.py` |
+| 2, the fake edge | `python fake_s3.py` |
 | 3, your dashboard | `python dashboard.py` |
 
-Activate the venv in windows 2 and 3 first. You should see a window that says "Last window: #12 normal" and updates every second. That's the starting point.
+Activate the venv in terminals 2 and 3 first. You should see a window saying "Fan is normal (since window 3)". That's the starting point.
+
+fake_s3.py runs 5 windows a second (the real edge does about 1) and sends a summary every 10 windows, so you see changes quickly. The fault changes every 40 windows.
 
 ---
 
-## 4. The message you get
+## 4. What `draw(fig, d)` receives
 
-Each second, one message arrives on `fan/status`. `dashboard.py` already turns it into a dict and keeps the last 60 in `data` (oldest first):
+`d` is a copy of everything the dashboard knows:
 
-| Key | Meaning | Example |
-|---|---|---|
-| `id` | window number | 42 |
-| `version` | 1 edge only, 2 cloud only, 3 tree 1 + laptop, 4 full ladder | 4 |
-| `step` | who decided: 1 board (vibration), 2 board (+ sound), 3 laptop | 3 |
-| `cls` | the fault it detected, index into `LABELS` (0 normal, 1 imbalance, 2 obstruction, 3 blocked, 4 off) | 1 |
-| `conf` | how sure it was, 0 to 1 | 0.91 |
-| `mA` | current drawn, or `nan` if the power meter isn't connected | 85.2 |
-| `ms` | how long the window took | 2150 |
-| `fail` | 1 if the laptop didn't answer in time | 0 |
-| `t` | when it arrived (`time.time()`) | |
+| Key | What it is |
+|---|---|
+| `d["alert"]` | The last alert, or `None`: `{"id": 122, "cls": 3, "conf": 0.97, "t": time}`. `cls` indexes `LABELS`: 0 normal, 1 imbalance, 2 obstruction, 3 blocked, 4 off. |
+| `d["summaries"]` | The last 30 summaries, oldest first. Each one is `{"first": 61, "last": 120, "version": 4, "n": 60, "steps": [40, 15, 5], "counts": [50, 0, 10, 0, 0], "mJ": 15800.0, "fails": 0, "msgs": 7, "t": time}`. `steps` = how many windows were decided by vibration, mic, laptop. `counts` = windows per fault. `mJ` = total energy (may be `nan`). `msgs` = radio messages sent. |
+| `d["offloads"]` | The last 10 offloads, oldest first: `{"id": 117, "n": 16, "t": time, "cls": 2, "conf": 0.88}`. `cls` and `conf` are `None` until the laptop answers. |
+| `d["last_heard"]` | `time.time()` of the last message of any kind, or `None` |
 
 ---
 
 ## 5. What the dashboard must show
 
-Use matplotlib (already installed). Layout is up to you. It must have:
+Use matplotlib. Layout is up to you. It must have:
 
-1. **Current status, big:** the fault name of the newest window.
-   - Green background or text when it's `normal`.
-   - Red for any other fault.
-   - Grey with "No data" when nothing has arrived for **5 seconds** (use `time.time() - data[-1]["t"]`). It must not crash when `data` is empty.
-2. **Who decided:** the step name from `STEP_NAMES` and the confidence, for example "Laptop, 91% sure". Add "(laptop missed)" when `fail` is 1.
-3. **Version:** for example "Version 4".
-4. **Offload rate:** the percentage of windows in `data` where `step == 3`.
-5. **Current:** the average `mA` over the windows in `data`. Show "n/a" when it's `nan` (check with `math.isnan`).
-6. **A chart of the last 60 windows:** `id` on the x axis, `step` on the y axis (1, 2 or 3), colored green for normal and red for faults.
+1. **Fan state, big**, from `d["alert"]`:
+   - the fault name: green for normal, red for any other fault
+   - "since window N"
+   - grey "Waiting for the first alert" when it's `None`
+2. **Last heard:** seconds since `d["last_heard"]`. Show it as calm information, not an error. Silence means the edge is deciding by itself, which is the point of the project.
+3. **Latest summary**, from the last item in `d["summaries"]`:
+   - the version
+   - the windows it covers
+   - % decided by vibration / mic / laptop
+   - energy per window (`mJ / n`, or "n/a" if `math.isnan`)
+   - radio messages per 100 windows (`100 * msgs / n`)
+4. **Recent offloads:** the last 5, as "window 117 → obstruction (88%)". Show "waiting for laptop..." while `cls` is `None`.
+5. **A chart over the summaries:** x = `last`, y = % sent to the laptop. Bonus: energy per window on a second y axis.
 
-Tip: `fig.add_gridspec` (or `fig.add_subplot(2, 2, 1)` and so on) lets you split the window into a text area and the chart. Since `draw()` clears the figure each time, just redraw everything.
+Tips:
+- `fig.add_gridspec(2, 3)` lets you split the window into boxes.
+- `draw()` clears the figure each time, so just redraw everything.
+- Handle empty lists: before the first summary, `d["summaries"]` is `[]`.
 
 ---
 
@@ -94,15 +104,23 @@ Tip: `fig.add_gridspec` (or `fig.add_subplot(2, 2, 1)` and so on) lets you split
 
 Tick every line before you push.
 
-- [ ] With fake_s3.py running, the fault name matches the last line fake_s3.py printed.
-- [ ] The offload rate is close to the "offload rate so far" that fake_s3.py prints. It won't be identical, because yours covers only the last 60 windows.
-- [ ] When fake_s3.py moves to a new fault (every 15 windows), the status turns red. When it's back to normal, it turns green.
-- [ ] Stop fake_s3.py with Ctrl+C. Within 5 seconds the dashboard shows "No data" and doesn't crash. Start fake_s3.py again and it recovers.
-- [ ] Run `python fake_s3.py --nan`. Current shows "n/a" and nothing crashes.
-- [ ] Run `python fake_s3.py --version 2`. The offload rate goes to 100% and the version shows 2.
-- [ ] Start dashboard.py **before** fake_s3.py. It shows "No data" and then picks up the data.
+- [ ] The fan state matches the last "ALERT" line fake_s3.py printed, and turns red for faults and green for normal.
+- [ ] The summary numbers match the last "SUMMARY" line fake_s3.py printed (laptop % and mJ per window).
+- [ ] Offloads appear, and get their answer a moment later.
+- [ ] `python fake_s3.py --nan`: energy shows "n/a" and nothing crashes.
+- [ ] `python fake_s3.py --version 2`: the laptop share goes to 100% and the chart shows it.
+- [ ] Stop fake_s3.py with Ctrl+C: the dashboard keeps showing the last state, the "last heard" time keeps counting up, and nothing crashes. Start it again and it updates.
+- [ ] Start dashboard.py **before** fake_s3.py: it shows "Waiting for the first alert", then picks up the data.
 
-Take a screenshot of the dashboard while it's running and save it as `laptop/dashboard.png`.
+Save a screenshot as `laptop/dashboard.png`.
+
+**Optional, with the real simulator.** Run Danish's steps in README.md Phase 1:
+1. `python generate_data.py`
+2. `python train.py --data "data/sim_*.csv"`
+3. `python fog_server.py`
+4. `python sim_device.py --summary 10`
+
+Then type `2` in sim_device.py to put an obstruction on the simulated fan, and watch the dashboard.
 
 ---
 
@@ -114,14 +132,12 @@ git commit -m "Live dashboard"
 git push -u origin ushba/dashboard
 ```
 
-Then open a Pull Request on GitHub from `ushba/dashboard` into `main` and tell Danish.
+Then open a Pull Request from `ushba/dashboard` into `main` on GitHub.
 
-Only change `dashboard.py` (and add the screenshot). Don't edit the other files. If something else looks wrong, write it in the Pull Request description instead.
-
----
+Only change `dashboard.py` (and add the screenshot). If something else looks wrong, write it in the Pull Request.
 
 ## Stuck?
 
-- **`Connection refused`:** Mosquitto (window 1) isn't running.
-- **The dashboard window doesn't update:** make sure fake_s3.py is printing "sent ..." lines.
-- **`ModuleNotFoundError`:** activate the venv in that window first.
+- **`Connection refused`:** Mosquitto (terminal 1) isn't running.
+- **Nothing updates:** check fake_s3.py is printing lines.
+- **`ModuleNotFoundError`:** activate the venv in that terminal.

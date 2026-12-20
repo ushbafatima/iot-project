@@ -1,11 +1,19 @@
-// Learn to Offload: fan health monitor on an ESP32 S3
-// Record mode: streams 16 summary numbers per window over USB for record.py.
-// Run mode: tree 1 -> (mic + tree 2) -> laptop, lights the LEDs, reports over MQTT.
+// Learn to Offload: fan health monitor on an ESP32 S3 (the edge node)
 //
-// Serial / MQTT commands (type in record.py, the Serial Monitor, or fog_server.py):
+// Record mode: streams 16 summary numbers per window over USB for record.py (training data).
+// Run mode:    the help ladder. 1 vibration (tree 1) -> 2 mic (tree 2) -> 3 laptop (Random Forest).
+//              v4 uses the LEARNED policy in policy.h to decide when climbing is worth it.
+//
+// The radio is used only for:
+//   fan/features  an offload (step 3), answered on fan/verdict
+//   fan/alert     the fan's state changed (after ALERT_AGREE windows agree)
+//   fan/summary   one small summary every N windows
+// Every window is printed on USB Serial (the local log), never sent over WiFi.
+//
+// Serial / MQTT commands:
 //   r  record mode     x  run mode
-//   g  start/stop recording      l0..l4  pick the fault label
-//   v1..v4  pick the version     t0.80   set the confidence threshold
+//   g  start/stop recording      l0..l4  pick the fault label (record mode)
+//   v1..v4  pick the version     t0.80   v3 fixed threshold     s60  summary every 60 windows
 //   ?  print status
 
 #include <Preferences.h>
@@ -14,6 +22,7 @@
 #include "fan_features.h"
 #include "model_step1.h"
 #include "model_step2.h"
+#include "policy.h"
 #include "net.h"
 
 enum Mode { MODE_RECORD = 0, MODE_RUN = 1 };
@@ -22,10 +31,17 @@ static Preferences prefs;
 static int mode = MODE_RECORD;
 static int version = DEFAULT_VERSION;
 static float threshold = DEFAULT_THRESHOLD;
+static int summaryEvery = DEFAULT_SUMMARY_EVERY;
 static int label = 0;
 static bool recording = false;
 static uint32_t winId = 0;
 static float feat[N_FEAT];
+
+// ---------- alert and summary state ----------
+static int alertPublished = -1, alertCandidate = -1, alertCount = 0;
+static uint32_t sumFirst = 1;
+static int sumN = 0, sumSteps[3] = {0, 0, 0}, sumCls[N_LABELS] = {0}, sumFails = 0, sumMsgs = 0;
+static double sumMJ = 0;
 
 // ---------- buttons (interrupts, so presses are never missed) ----------
 static volatile bool btnRecHit = false, btnLabelHit = false;
@@ -50,12 +66,48 @@ static void saveSettings() {
   prefs.putInt("mode", mode);
   prefs.putInt("ver", version);
   prefs.putFloat("thr", threshold);
+  prefs.putInt("sum", summaryEvery);
+}
+
+static void resetSummary() {
+  sumFirst = winId + 1;
+  sumN = sumFails = sumMsgs = 0;
+  sumMJ = 0;
+  for (int i = 0; i < 3; i++) sumSteps[i] = 0;
+  for (int i = 0; i < N_LABELS; i++) sumCls[i] = 0;
+}
+
+// One small message: first,last,version,n,step1,step2,step3,n_normal..n_off,mJ,fails,msgs
+static void sendSummary() {
+  if (sumN == 0) return;
+  char msg[160];
+  int k = snprintf(msg, sizeof(msg), "%lu,%lu,%d,%d,%d,%d,%d", (unsigned long)sumFirst, (unsigned long)winId,
+                   version, sumN, sumSteps[0], sumSteps[1], sumSteps[2]);
+  for (int i = 0; i < N_LABELS; i++) k += snprintf(msg + k, sizeof(msg) - k, ",%d", sumCls[i]);
+  snprintf(msg + k, sizeof(msg) - k, ",%.0f,%d,%d", sumMJ, sumFails, sumMsgs + 1);
+  netPublish("fan/summary", msg);
+  resetSummary();
+}
+
+// Sends fan/alert only when the fan's state really changed. Returns true if a message went out.
+static bool checkAlert(int cls, float conf) {
+  if (cls < 0) return false;
+  if (cls == alertCandidate) alertCount++;
+  else { alertCandidate = cls; alertCount = 1; }
+  if (alertCount >= ALERT_AGREE && cls != alertPublished) {
+    alertPublished = cls;
+    char msg[48];
+    snprintf(msg, sizeof(msg), "%lu,%d,%.3f", (unsigned long)winId, cls, conf);
+    netPublish("fan/alert", msg);
+    return true;
+  }
+  return false;
 }
 
 static void printStatus() {
-  Serial.printf("STATUS mode=%s version=%d threshold=%.2f label=%s recording=%d mpu=%d ina=%d models=%d/%d\n",
-                mode == MODE_RUN ? "run" : "record", version, threshold, LABELS[label], recording,
-                mpuOk, inaOk, MODEL1_READY, MODEL2_READY);
+  Serial.printf("STATUS mode=%s version=%d threshold=%.2f summary=%d label=%s recording=%d mpu=%d ina=%d models=%d/%d policy=%d\n",
+                mode == MODE_RUN ? "run" : "record", version, threshold, summaryEvery, LABELS[label], recording,
+                mpuOk, inaOk, MODEL1_READY, MODEL2_READY, POLICY_READY);
 }
 
 static void handleCommand(const char *cmd) {
@@ -66,8 +118,9 @@ static void handleCommand(const char *cmd) {
     case 'x': mode = MODE_RUN; recording = false; saveSettings(); leds(0, 0, 0); wifiBegin(); break;
     case 'g': recording = !recording; break;
     case 'l': { int v = atoi(cmd + 1); if (v >= 0 && v < N_LABELS) label = v; } break;
-    case 'v': { int v = atoi(cmd + 1); if (v >= 1 && v <= 4) { version = v; saveSettings(); } } break;
+    case 'v': { int v = atoi(cmd + 1); if (v >= 1 && v <= 4) { sendSummary(); version = v; saveSettings(); } } break;
     case 't': { float v = atof(cmd + 1); if (v > 0 && v <= 1) { threshold = v; saveSettings(); } } break;
+    case 's': { int v = atoi(cmd + 1); if (v >= 1 && v <= 1000) { summaryEvery = v; saveSettings(); } } break;
     case '?': break;
     default: Serial.printf("Unknown command: %s\n", cmd); return;
   }
@@ -104,6 +157,7 @@ static void readButtons() {
       label = (label + 1) % N_LABELS;
       beep(label + 1, 50);                 // 1 beep = normal, 2 = imbalance, ...
     } else {
+      sendSummary();
       version = version % 4 + 1;
       saveSettings();
       beep(version, 50);                   // beeps = version number
@@ -131,11 +185,12 @@ void setup() {
   mode = prefs.getInt("mode", MODE_RECORD);
   version = prefs.getInt("ver", DEFAULT_VERSION);
   threshold = prefs.getFloat("thr", DEFAULT_THRESHOLD);
+  summaryEvery = prefs.getInt("sum", DEFAULT_SUMMARY_EVERY);
 
   sensorsBegin();
-  Serial.println("\n=== Learn to Offload: fan monitor ===");
+  Serial.println("\n=== Learn to Offload: fan monitor (edge node) ===");
   if (!mpuOk) Serial.println("ERROR: MPU6050 not found at 0x68. Check VCC, GND, SDA (GPIO 8), SCL (GPIO 9).");
-  if (!inaOk) Serial.println("Note: INA219 not found at 0x40. Fine for now, current will show as nan.");
+  if (!inaOk) Serial.println("Note: INA219 not found at 0x40. Fine for now, energy will show as nan.");
   printStatus();
   if (mode == MODE_RUN) wifiBegin();
 }
@@ -166,50 +221,64 @@ static void runWindow() {
   captureAccel();
   accelFeatures(feat);
 
-  int cls = -1, step = 1;
-  float conf = 0;
+  int cls = -1, step = 1, msgs = 0;
+  float conf = 0, second = 0, pw1 = NAN, pw2 = NAN;
   bool fail = false;
 
-  if (version == 2) {                                   // cloud only
+  if (version == 2) {                                   // laptop only
     step = 3;
+    msgs++;
     fail = !offload(winId, feat, N_ACC_FEAT, cls, conf);
   } else {
-    cls = model1_predict(feat, &conf);
-    if (version == 1 || conf >= threshold) {
-      step = 1;
-    } else if (version == 3) {                          // tree 1 then laptop
-      int c; float cf;
-      if (offload(winId, feat, N_ACC_FEAT, c, cf)) { cls = c; conf = cf; step = 3; }
-      else fail = true;
-    } else {                                            // full ladder
+    cls = model1_predict(feat, &conf, &second);
+    float conf1 = conf;
+    bool climb1;
+    if (version == 1) climb1 = false;
+    else if (version == 3 || !POLICY_READY) climb1 = conf < threshold;
+    else { pw1 = gate1_pwrong(conf, conf - second, feat); climb1 = pw1 > CUT1; }
+
+    if (climb1) {                                       // step 2: wake the mic
       micOn(); captureMic(); micOff();
       micFeatures(feat + N_ACC_FEAT);
-      float cf2;
-      int c2 = model2_predict(feat, &cf2);
-      if (cf2 >= threshold) { cls = c2; conf = cf2; step = 2; }
-      else {
+      float c2conf, c2second;
+      int c2 = model2_predict(feat, &c2conf, &c2second);
+      cls = c2; conf = c2conf; step = 2;
+      bool climb2;
+      if (version == 3 || !POLICY_READY) climb2 = c2conf < threshold;
+      else { pw2 = gate2_pwrong(c2conf, c2conf - c2second, conf1, feat); climb2 = pw2 > CUT2; }
+
+      if (climb2) {                                     // step 3: ask the laptop
+        msgs++;
         int c3; float cf3;
         if (offload(winId, feat, N_FEAT, c3, cf3)) { cls = c3; conf = cf3; step = 3; }
-        else { cls = c2; conf = cf2; step = 2; fail = true; }
+        else fail = true;
       }
     }
   }
 
+  if (checkAlert(cls, conf)) msgs++;
+
   uint32_t ms = millis() - t0;
   float mA = inaAvg();
+  float mJ = mA * 5.0f * ms / 1000.0f;                  // nan if the INA219 isn't wired
+
+  sumN++;
+  sumSteps[step - 1]++;
+  if (cls >= 0 && cls < N_LABELS) sumCls[cls]++;
+  sumFails += fail;
+  sumMsgs += msgs;
+  sumMJ += mJ;
+  if (sumN >= summaryEvery) { sendSummary(); msgs++; }
 
   bool alert = (cls > 0);
   leds(alert, step < 3 && cls >= 0, step == 3 && !fail);
   if (alert) beep(1, 40);
 
+  // The local log: printed on USB, never sent over WiFi.
   const char *name = (cls >= 0 && cls < N_LABELS) ? LABELS[cls] : "unknown";
-  Serial.printf("#%lu v%d step %d  %-11s conf %.2f  %.1f mA  %lu ms%s\n",
-                (unsigned long)winId, version, step, name, conf, mA, (unsigned long)ms, fail ? "  (laptop didn't answer)" : "");
-
-  char msg[120];
-  snprintf(msg, sizeof(msg), "%lu,%d,%d,%d,%.3f,%.2f,%lu,%d",
-           (unsigned long)winId, version, step, cls, conf, mA, (unsigned long)ms, fail ? 1 : 0);
-  publishStatus(msg);
+  Serial.printf("#%lu v%d step %d  %-11s conf %.2f  pwrong %.2f/%.2f  %.1f mA  %lu ms  radio %d%s\n",
+                (unsigned long)winId, version, step, name, conf, pw1, pw2, mA, (unsigned long)ms, msgs,
+                fail ? "  (laptop didn't answer)" : "");
 }
 
 void loop() {

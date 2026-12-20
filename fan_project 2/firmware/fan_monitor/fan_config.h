@@ -1,0 +1,48 @@
+#pragma once
+// =============================================================
+//  CHANGE THESE 3 LINES BEFORE YOU UPLOAD
+// =============================================================
+#define WIFI_SSID  "YourHotspotName"   // phone hotspot, 2.4 GHz
+#define WIFI_PASS  "YourHotspotPassword"
+#define MQTT_HOST  "172.20.10.2"       // your Mac's IP: run  ipconfig getifaddr en0
+#define MQTT_PORT  1883
+
+// =============================================================
+//  Pins (ESP32 S3 N16R8, all on the left pin row)
+// =============================================================
+#define PIN_SDA        8
+#define PIN_SCL        9
+#define PIN_MIC_OUT    4    // ADC1, keeps working with WiFi on
+#define PIN_MIC_PWR    5    // powers the MAX4466 only when needed
+#define PIN_LED_RED    10   // alert, and "recording" in record mode
+#define PIN_LED_GREEN  11   // decided on the board
+#define PIN_LED_CLEAR  12   // asked the laptop
+#define PIN_BUZZER     13
+#define PIN_BTN_REC    15   // record mode: start/stop recording
+#define PIN_BTN_LABEL  16   // record mode: next fault label. run mode: next version
+
+// =============================================================
+//  Sampling
+// =============================================================
+#define ACC_HZ  1000        // MPU6050 reads per second
+#define ACC_N   1000        // 1 second window
+#define MIC_HZ  4000        // mic samples per second
+#define MIC_N   1000        // 0.25 s of sound
+
+// =============================================================
+//  Labels (keep the same order in laptop/common.py)
+// =============================================================
+#define N_LABELS 5
+static const char *LABELS[N_LABELS] = {"normal", "imbalance", "obstruction", "blocked", "off"};
+
+// Version 1: edge only (vibration, never climbs)
+// Version 2: laptop only (every window's vibration numbers go to the laptop)
+// Version 3: ladder with a fixed rule (climb if confidence < threshold)
+// Version 4: ladder with the LEARNED policy in policy.h (climb if "chance I'm wrong" > cutoff)
+#define DEFAULT_VERSION    4
+#define DEFAULT_THRESHOLD  0.80f
+
+// The radio is only used for: offloads, an alert when the fan's state changes,
+// and one small summary every SUMMARY_EVERY windows. Nothing is sent per window.
+#define DEFAULT_SUMMARY_EVERY 60
+#define ALERT_AGREE           3     // windows in a row that must agree before an alert
