@@ -1,9 +1,114 @@
 # ml/
 
-Machine learning code.
+The software proof on a public dataset (MaFaulDa, `docs/PROJECT_PLAN.md` Part 1), and the same code on our fan's recordings (Phase 5c).
 
-- Cuts recordings into short pieces and calculates simple numbers (features).
-- Trains the 3 models: vibration only, vibration + sound, and the big laptop model.
-- Compares the 4 versions: device only, laptop only, two-step, help ladder.
+**Picking this up? Start with [HANDOVER.md](HANDOVER.md)**: what's done and the next steps for the fan.
 
-Phases 2 and 8 happen here.
+## One command
+
+```powershell
+python ml/run_all.py                    # MaFaulDa: Phases 1-4, 10 repeats, about 5 minutes
+python ml/run_all.py --dataset fan      # fan: laptop/data/rec_*.csv, test on a day never seen
+python ml/run_all.py --repeats 2        # quicker
+```
+
+It writes `results/<dataset>/RESULTS.md` with every table, check and graph. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
+
+It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/device_files/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
+
+## The versions
+
+The route each window takes comes from Danish's `laptop/ladder.py` (`route`), the same logic as the firmware.
+
+| Version | How it decides |
+|---|---|
+| V1 | Tree 1 only |
+| V2 | Every window to the laptop (12 vibration numbers) |
+| V3 | Tree 1, then the laptop (12 numbers) if tree 1's confidence < t. No sound step |
+| V4 | Full ladder, fixed t = u = 0.80 |
+| V5 | Full ladder, t and u **learned** (our method) |
+| V2 + mic (ref) | Software only: always listen and send all 16 numbers. Not in the checks |
+
+**Fan recordings** must keep `record.py`'s names (`rec_YYYYMMDD_HHMMSS.csv`): the date in the name is the test group. At least 3 different days are needed. To test on whole files instead (for example Danish's simulated fans): `--files "path/*.csv" --group-by file`.
+
+## Tests
+
+```powershell
+python -m pytest ml/tests -q            # about 15 seconds, needs no data
+```
+
+Run them after changing anything in `ml/`. They check the scoring against hand-worked numbers, that every version takes the same path as `ladder.route`, that the t and u search gives exactly what `train.py`'s search gives, the fair test groups, and reading fan recordings.
+
+## Files
+
+| File | Phase | What it does |
+|---|---|---|
+| `paths.py` | – | Project folders, and access to Danish's shared code in `laptop/` |
+| `datasets.py` | – | Everything dataset-specific: MaFaulDa and fan recordings, their labels and test groups |
+| `models.py` | – | The ladder's models (tree 1, tree 2, rf16, rf12) in one place |
+| `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
+| `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
+| `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and, for MaFaulDa, the hard test (reported). Saves `data/results/<dataset>/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
+| `run_ladder.py` | 3 | Trains the models per test group and runs V1–V4 on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and V4 with t = u from 0.30 to 1.00 (`phase3_threshold_sweep.csv`) |
+| `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Can also write the device files |
+| `run_all.py` | 1–4, 5c | The one command: runs everything with repeats and writes `results/<dataset>/RESULTS.md` |
+| `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
+
+## Running the steps one by one
+
+From the project folder (each takes `--dataset fan` too, except the MaFaulDa download and prep):
+
+```powershell
+python ml/download_mafaulda.py
+python ml/prepare_mafaulda.py
+python ml/check_unsure.py
+python ml/run_ladder.py
+python ml/learn_policy.py
+```
+
+## Outputs (in `data/`, not uploaded to GitHub)
+
+Results go to `data/results/<dataset>/`. The MaFaulDa windows and features:
+
+| File | What's in it |
+|---|---|
+| `data/windows/mafaulda_windows.npz` | Raw windows: `vib` (1,000 × 3 MPU6050 counts), `mic` (1,000 ADC counts = 0.25 s), `label`, `group`, `speed_band` |
+| `data/windows/mafaulda_index.csv` | One row per window: recording, label, severity, speed, speed group |
+| `data/windows/mafaulda_meta.json` | Every setting and scale used, for the report |
+| `data/features/mafaulda_group0.csv` … `group4.csv` | The 16 numbers per window, in the same CSV format as `laptop/record.py`, one file per speed group |
+
+Labels: `0 normal, 1 imbalance, 2 misalignment`.
+
+- **`group` (0–4), for the main test.** Recordings are dealt out by speed within each fault type and severity, so every group covers the whole speed range.
+- **`speed_band` (0–4), for the hard test only.** `0` is the slowest fifth of recordings, `4` the fastest.
+
+The feature files are split by `group`. Their `time` column is the window `id` in `mafaulda_index.csv`, so the speed band can be looked up there.
+
+## Scoring (`score_results.py`)
+
+```powershell
+python ml/score_results.py --demo                       # made-up table, checks the script itself
+python ml/score_results.py data/results/results_*.csv   # real results
+```
+
+**Results table format.** CSV, one row per test window:
+
+| Column | What it is |
+|---|---|
+| `version` | `V1` … `V5`, or `V2MIC` |
+| `true` | true label |
+| `step` | which step decided: `1` vibration, `2` mic, `3` laptop |
+| `pred` | predicted label |
+| `mJ` | energy the device used for this window (from `laptop/energy_model.py`) |
+| `group` | optional: the speed group, for the per-group table |
+
+Every version must be tested on the **same** windows, or the comparison isn't fair (the script warns if they aren't).
+
+**What it gives** (in `data/results/`):
+- `scores.csv`: per version, the macro F1, accuracy, mJ per window, % decided by each step, and Wi-Fi messages per 100 windows
+- `scores_by_group.csv`: macro F1 per speed group
+- `accuracy_vs_energy.png` and `steps.png`
+- The success checks from `docs/PROJECT_PLAN.md` section 5, each printed as PASS, FAIL or SKIP:
+  - "within 2%" = at most 0.02 F1 below
+  - "about the same accuracy" = within 0.01 F1
+  - "about the same energy" = within 5%
