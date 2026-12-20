@@ -8,6 +8,7 @@ The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, P
 |---|---|---|
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
+| `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Fair test on unseen speed groups. Saves `data/results/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
 ## How to run
@@ -17,6 +18,7 @@ From the project folder:
 ```powershell
 python ml/download_mafaulda.py
 python ml/prepare_mafaulda.py
+python ml/check_unsure.py
 ```
 
 ## Outputs (in `data/`, not uploaded to GitHub)
