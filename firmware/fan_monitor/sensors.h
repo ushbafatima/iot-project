@@ -89,7 +89,7 @@ static bool captureAccel() {
 static void micOn()  { digitalWrite(PIN_MIC_PWR, HIGH); delay(50); }
 static void micOff() { digitalWrite(PIN_MIC_PWR, LOW); }
 
-// One second of sound, 4,000 samples.
+// 0.25 s of sound, 1,000 samples at 4,000 a second.
 static void captureMic() {
   const uint32_t period = 1000000UL / MIC_HZ;
   uint32_t t = micros();

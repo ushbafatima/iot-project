@@ -27,7 +27,7 @@
 #define ACC_HZ  1000        // MPU6050 reads per second
 #define ACC_N   1000        // 1 second window
 #define MIC_HZ  4000        // mic samples per second
-#define MIC_N   4000        // 1 second of sound (step 2)
+#define MIC_N   1000        // 0.25 s of sound (step 2)
 
 // =============================================================
 //  Labels (keep the same order in laptop/common.py)

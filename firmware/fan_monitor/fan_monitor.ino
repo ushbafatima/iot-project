@@ -1,7 +1,7 @@
 // Learn to Offload: fan health monitor on an ESP32 S3 (the edge node)
 //
 // Record mode: streams 16 summary numbers per window over USB for record.py (training data).
-// Run mode:    the help ladder. 1 vibration (tree 1) -> 2 mic, 1 s (tree 2) -> 3 laptop (Random Forest).
+// Run mode:    the help ladder. 1 vibration (tree 1) -> 2 mic, 0.25 s (tree 2) -> 3 laptop (Random Forest).
 //   v1  vibration only, never climbs
 //   v2  every window's 12 vibration numbers go to the laptop (rf12)
 //   v3  vibration, then the laptop (12 numbers) if tree 1 conf < t. No mic
@@ -256,7 +256,7 @@ static void runWindow() {
       int c3; float cf3;
       if (offload(winId, feat, N_ACC_FEAT, c3, cf3)) { cls = c3; conf = cf3; step = 3; }
       else fail = true;
-    } else if (version >= 4 && conf < t) {              // step 2: wake the mic for 1 s
+    } else if (version >= 4 && conf < t) {              // step 2: wake the mic for 0.25 s
       micOn(); captureMic(); micOff();
       micFeatures(feat + N_ACC_FEAT);
       cls = model2_predict(feat, &conf);
@@ -327,7 +327,7 @@ static void runMeasure() {
   }
   measureLine('a', "vibration window", MEASURE_RUNS, q, tms, 0);
 
-  // (b) mic steps: warm up, 1 s of sound, tree 2
+  // (b) mic steps: warm up, 0.25 s of sound, tree 2
   q = tms = 0;
   for (int i = 0; i < MEASURE_RUNS; i++) {
     inaReset();

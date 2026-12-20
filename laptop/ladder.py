@@ -1,7 +1,7 @@
 """The help ladder, shared by train.py and sim_device.py.
 The firmware does the same thing in C (runWindow in fan_monitor.ino).
 
-A window climbs: 1 vibration (tree 1) -> 2 mic, 1 s (tree 2) -> 3 laptop (Random Forest).
+A window climbs: 1 vibration (tree 1) -> 2 mic, 0.25 s (tree 2) -> 3 laptop (Random Forest).
 
   v1  vibration only, never climbs
   v2  every window's 12 vibration numbers go to the laptop (rf12)

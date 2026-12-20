@@ -12,7 +12,7 @@ I_ACTIVE = 45.0        # mA: S3 awake and sampling, WiFi connected in modem slee
 T_ACCEL = 1.00         # s: one vibration window (step 1, always)
 
 I_MIC = 45.5           # mA: same as active plus the mic board (about 0.5 mA)
-T_MIC = 1.05           # s: 50 ms warm up + 1 s of sound (step 2)
+T_MIC = 0.30           # s: 50 ms warm up + 0.25 s of sound (step 2)
 
 I_TX = 300.0           # mA: WiFi radio sending
 T_TX = 0.05            # s: one MQTT message

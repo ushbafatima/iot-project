@@ -16,7 +16,7 @@ What it does:
          energy per window (mJ) + lam x error rate
      for the full ladder (v5). v3 and v4 keep the fixed 0.80.
   4. Prints v1..v5 on the calibration part: accuracy, macro F1, where windows were decided, energy.
-  5. Writes model_step1.h, model_step2.h and thresholds.h into the firmware folder,
+  5. Writes model_step1.h, model_step2.h and thresholds.h into the firmware folder (firmware_export.py),
      and tree1, tree2, rf12, rf16 and thresholds.json into models/.
 """
 import argparse
@@ -32,7 +32,8 @@ from sklearn.metrics import f1_score
 from sklearn.tree import DecisionTreeClassifier
 
 import energy_model as E
-from common import ACC_FEATURES, FEATURES, FIRMWARE_DIR, LABELS
+from common import ACC_FEATURES, FEATURES, LABELS
+from firmware_export import write_all
 from ladder import FIXED_T, FIXED_U, VERSIONS, laptop_n, route, step_of, tree_out_batch
 
 ap = argparse.ArgumentParser()
@@ -119,44 +120,7 @@ rf16 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, random_state
 
 
 # ---------- 5. export ----------
-def cfloat(v):
-    return f"{float(v):.8e}f"
-
-
-def export_tree(clf, path, fn, ready_macro):
-    t = clf.tree_
-    lines = []
-
-    def rec(node, depth):
-        sp = "  " * depth
-        if t.children_left[node] == -1:
-            v = t.value[node][0]
-            p = v / v.sum()
-            k = int(np.argmax(p))
-            lines.append(f"{sp}*conf = {p[k]:.4f}f; return {int(clf.classes_[k])};")
-        else:
-            lines.append(f"{sp}if (x[{t.feature[node]}] <= {cfloat(t.threshold[node])}) {{")
-            rec(t.children_left[node], depth + 1)
-            lines.append(f"{sp}}} else {{")
-            rec(t.children_right[node], depth + 1)
-            lines.append(f"{sp}}}")
-
-    rec(0, 1)
-    with open(path, "w") as fh:
-        fh.write(f"#pragma once\n// Made by train.py. Do not edit by hand.\n#define {ready_macro} 1\n"
-                 f"static int {fn}(const float *x, float *conf) {{\n" + "\n".join(lines) + "\n}\n")
-
-
-export_tree(tree1, os.path.join(FIRMWARE_DIR, "model_step1.h"), "model1_predict", "MODEL1_READY")
-export_tree(tree2, os.path.join(FIRMWARE_DIR, "model_step2.h"), "model2_predict", "MODEL2_READY")
-
-with open(os.path.join(FIRMWARE_DIR, "thresholds.h"), "w") as fh:
-    fh.write(f"""#pragma once
-// The 2 learned rules for version 5. Written by train.py (quick check) or by the ml/ code.
-// Do not edit by hand. Learned by train.py with lam = {args.lam:.0f} mJ per mistake.
-#define LEARNED_T {learned_t:.2f}f   // rule 1: listen (mic) if tree 1 confidence < LEARNED_T
-#define LEARNED_U {learned_u:.2f}f   // rule 2: ask the laptop if tree 2 confidence < LEARNED_U
-""")
+write_all(tree1, tree2, learned_t, learned_u, note=f"Learned by train.py with lam = {args.lam:.0f} mJ per mistake.")
 
 os.makedirs("models", exist_ok=True)
 joblib.dump(tree1, "models/tree1.joblib")

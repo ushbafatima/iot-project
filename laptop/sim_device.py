@@ -2,7 +2,7 @@
 
 Each window:
   1. Vibration: 1 s of MPU6050 data -> 12 numbers -> tree 1.
-  2. Mic, only if the version climbs: 1 s of sound -> 4 more numbers -> tree 2.
+  2. Mic, only if the version climbs: 0.25 s of sound -> 4 more numbers -> tree 2.
   3. Laptop, only if it still climbs: the numbers go over WiFi to fog_server.py.
 
 The versions:
@@ -213,7 +213,7 @@ def run_window():
     used_mic, offloaded = (b[0] for b in route(version, conf1, float("nan"), t_rule, u_rule))
     step = 1
     feats = f12
-    if used_mic:                                         # step 2: 1 s of sound, tree 2
+    if used_mic:                                         # step 2: 0.25 s of sound, tree 2
         feats = np.concatenate([f12, mic_features(mic)])
         cls, conf = tree_out(tree2, feats)
         step = 2

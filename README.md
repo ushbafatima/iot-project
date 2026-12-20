@@ -8,7 +8,7 @@ Team: Danish Sohail, Ushba Fatima, Anoosheh Arshad, Ahmed Afzal.
 An ESP32 S3 watches a small 5V fan and names its state: normal, imbalance, obstruction, blocked or off. It climbs a "help ladder" only as far as it needs to:
 
 1. **Vibration:** an MPU6050 taped to the fan, read 1,000 times a second. A small decision tree on the S3 decides. This is the cheapest step.
-2. **Sound:** if tree 1 is unsure, the S3 powers up a MAX4466 mic for 1 second, and a second tree uses vibration plus sound.
+2. **Sound:** if tree 1 is unsure, the S3 powers up a MAX4466 mic for 0.25 seconds, and a second tree uses vibration plus sound.
 3. **Laptop:** if it's still unsure, the S3 sends 16 summary numbers over WiFi (MQTT). A Random Forest on the laptop answers.
 
 An INA219 measures the S3's current, so we can show how much energy each version uses.
@@ -42,7 +42,7 @@ The 2 rules: **t** (rule 1) is "when is it worth listening?" and **u** (rule 2) 
 | `laptop/train.py` | Quick check only (numbers not used in the report): trains the trees and forests, learns t and u, writes the headers and `models/thresholds.json` | Danish |
 | `laptop/ladder.py` | The v1 to v5 routing, shared by train.py and sim_device.py | Danish |
 | `laptop/sim_device.py` | The virtual S3: runs v1 to v5 on simulated fans | Danish |
-| `laptop/energy_model.py` | Energy estimates from the part specs (mic step 1.05 s) | Danish, Anoosheh |
+| `laptop/energy_model.py` | Energy estimates from the part specs (mic step 0.30 s: 50 ms warm up + 0.25 s of sound) | Danish, Anoosheh |
 | `laptop/fog_server.py` | Answers offloads, logs alerts and summaries, takes the typed truth | Danish |
 | `laptop/evaluate.py` | Compares the 5 versions (accuracy, macro F1, energy), saves results.png | Danish |
 | `laptop/dashboard.py` | Live dashboard window | Ushba |
@@ -332,7 +332,7 @@ Type `m` (Serial Monitor or fog_server.py). The S3 turns WiFi on and runs:
 | | What | How many |
 |---|---|---|
 | a | vibration only window (1 s capture, 12 numbers, tree 1) | 20 |
-| b | mic step (50 ms warm up, 1 s of sound, tree 2) | 20 |
+| b | mic step (50 ms warm up, 0.25 s of sound, tree 2) | 20 |
 | c | laptop round trip (16 numbers, wait for the answer) | 20 |
 | d | idle with WiFi on | 20 s |
 
