@@ -16,7 +16,7 @@ with normal, which is what makes the ladder climb to the mic or the laptop.
 import numpy as np
 
 ACC_HZ, ACC_N = 1000, 1000
-MIC_HZ, MIC_N = 4000, 1000          # 0.25 s of sound
+MIC_HZ, MIC_N = 4000, 4000          # 1 s of sound (same as MIC_N in fan_config.h)
 G = 8192.0                          # counts per g
 BLADES = 7
 
@@ -33,7 +33,7 @@ class Fan:
         self.mount = self.rng.uniform(0.8, 1.2)          # how firmly it's taped
 
     def window(self, fault, severity=None):
-        """Returns (accel counts shape (1000, 3), mic counts shape (1000,))."""
+        """Returns (accel counts shape (1000, 3), mic counts shape (4000,))."""
         r = self.rng
         if severity is None:
             severity = r.uniform(0.15, 1.0)

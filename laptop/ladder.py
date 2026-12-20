@@ -1,53 +1,77 @@
-"""The help ladder and the learned offload policy, shared by train.py and sim_device.py.
-The firmware does the same thing in C (fan_monitor.ino + policy.h).
+"""The help ladder, shared by train.py and sim_device.py.
+The firmware does the same thing in C (runWindow in fan_monitor.ino).
 
-A window climbs: 1 vibration (tree 1) -> 2 mic (tree 2) -> 3 laptop (Random Forest).
+A window climbs: 1 vibration (tree 1) -> 2 mic, 1 s (tree 2) -> 3 laptop (Random Forest).
 
-How the edge decides whether to climb:
-  v3 "fixed rule":     climb if the tree's confidence is below a fixed threshold (e.g. 0.80).
-  v4 "learned policy": a tiny model (a "gate") looks at the tree's answer and a few cheap
-                        numbers and estimates the chance that the answer is WRONG.
-                        Climb only if that chance is above a cutoff learned in training,
-                        where the cutoff balances energy against mistakes.
+  v1  vibration only, never climbs
+  v2  every window's 12 vibration numbers go to the laptop (rf12)
+  v3  vibration, then the laptop (12 numbers, rf12) if tree 1 conf < t. No mic
+  v4  full ladder: tree 1; if conf1 < t -> mic + tree 2; if conf2 < u -> laptop (16 numbers, rf16)
+  v5  same as v4, with the 2 LEARNED numbers t and u (thresholds.h / models/thresholds.json)
+
+t is rule 1 ("when is it worth listening?"), u is rule 2 ("when is it worth asking the laptop?").
 """
+import json
+import os
+
 import numpy as np
 
-# What each gate looks at (all available on the edge for free at that point)
-#   gate 1: tree 1 confidence, its margin over the 2nd best, overall shake strength, peak, roughness
-#   gate 2: tree 2 confidence, its margin, tree 1 confidence, mic loudness, mic peak to peak
-GATE1_FEATS = [9, 10, 11]
-GATE2_FEATS = [12, 13]
+VERSIONS = (1, 2, 3, 4, 5)
+FIXED_T = 0.80
+FIXED_U = 0.80
+THRESHOLDS_JSON = "models/thresholds.json"
+
+
+def laptop_n(version):
+    """How many numbers an offload sends: 12 (v2, v3, rf12) or 16 (v4, v5, rf16)."""
+    return 12 if version in (2, 3) else 16
+
+
+def rules(version, t, u, learned):
+    """The (t, u) a version uses: v5 the learned pair, v3 and v4 the fixed ones it was given."""
+    return (learned["t"], learned["u"]) if version == 5 else (t, u)
+
+
+def load_learned(path=THRESHOLDS_JSON):
+    """The learned t and u from train.py or ml/. Falls back to the fixed 0.80 / 0.80."""
+    if os.path.exists(path):
+        with open(path) as fh:
+            d = json.load(fh)
+        return {"t": float(d["t"]), "u": float(d["u"])}
+    return {"t": FIXED_T, "u": FIXED_U}
+
+
+def route(version, conf1, conf2, t, u):
+    """Where each window goes. Works on single numbers or arrays.
+
+    Returns (mic, laptop) as bool arrays. conf2 only matters where mic is True,
+    so a caller can pass nan first, and tree 2's confidence once the mic was used.
+    """
+    conf1 = np.atleast_1d(np.asarray(conf1, dtype=float))
+    conf2 = np.broadcast_to(np.atleast_1d(np.asarray(conf2, dtype=float)), conf1.shape)
+    no = np.zeros(conf1.shape, dtype=bool)
+    if version == 1:
+        return no, no.copy()
+    if version == 2:
+        return no, ~no
+    if version == 3:
+        return no, conf1 < t
+    mic = conf1 < t
+    return mic, mic & (conf2 < u)
+
+
+def step_of(mic, laptop):
+    """1 vibration, 2 mic, 3 laptop."""
+    return np.where(laptop, 3, np.where(mic, 2, 1))
 
 
 def tree_out(model, x):
-    """Returns (class, confidence, margin) for one window."""
+    """Returns (class, confidence) for one window."""
     p = model.predict_proba(np.asarray(x).reshape(1, -1))[0]
-    order = np.argsort(p)[::-1]
-    top = p[order[0]]
-    second = p[order[1]] if len(p) > 1 else 0.0
-    return int(model.classes_[order[0]]), float(top), float(top - second)
+    k = int(p.argmax())
+    return int(model.classes_[k]), float(p[k])
 
 
 def tree_out_batch(model, X):
     P = model.predict_proba(X)
-    s = np.sort(P, axis=1)[:, ::-1]
-    cls = model.classes_[P.argmax(1)]
-    second = s[:, 1] if P.shape[1] > 1 else np.zeros(len(P))
-    return cls, s[:, 0], s[:, 0] - second
-
-
-def gate1_inputs(conf1, margin1, f):
-    f = np.atleast_2d(f)
-    return np.column_stack([np.atleast_1d(conf1), np.atleast_1d(margin1), f[:, GATE1_FEATS]])
-
-
-def gate2_inputs(conf2, margin2, conf1, f):
-    f = np.atleast_2d(f)
-    return np.column_stack([np.atleast_1d(conf2), np.atleast_1d(margin2), np.atleast_1d(conf1), f[:, GATE2_FEATS]])
-
-
-def p_wrong(gate, inputs):
-    """gate = (weights, bias), already in raw units, so the C code is one dot product."""
-    w, b = gate
-    z = np.atleast_2d(inputs) @ np.asarray(w) + b
-    return 1.0 / (1.0 + np.exp(-z))
+    return model.classes_[P.argmax(1)], P.max(1)

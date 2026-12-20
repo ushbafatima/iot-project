@@ -1,20 +1,27 @@
 // Learn to Offload: fan health monitor on an ESP32 S3 (the edge node)
 //
 // Record mode: streams 16 summary numbers per window over USB for record.py (training data).
-// Run mode:    the help ladder. 1 vibration (tree 1) -> 2 mic (tree 2) -> 3 laptop (Random Forest).
-//              v4 uses the LEARNED policy in policy.h to decide when climbing is worth it.
+// Run mode:    the help ladder. 1 vibration (tree 1) -> 2 mic, 1 s (tree 2) -> 3 laptop (Random Forest).
+//   v1  vibration only, never climbs
+//   v2  every window's 12 vibration numbers go to the laptop (rf12)
+//   v3  vibration, then the laptop (12 numbers) if tree 1 conf < t. No mic
+//   v4  full ladder: tree 1; if conf < t -> mic + tree 2; if conf2 < u -> laptop (16 numbers)
+//   v5  same as v4, with the 2 LEARNED numbers LEARNED_T and LEARNED_U from thresholds.h
+// Measure mode (m): 4 step measurements with the INA219, printed on Serial, then back to the last mode.
 //
 // The radio is used only for:
 //   fan/features  an offload (step 3), answered on fan/verdict
-//   fan/alert     the fan's state changed (after ALERT_AGREE windows agree)
-//   fan/summary   one small summary every N windows
+//   fan/alert     the decided state changed (after ALERT_AGREE windows agree): id,cls,conf,step
+//   fan/summary   every N windows: first,last,version,n,step1,step2,step3,n_normal,n_imbalance,
+//                 n_obstruction,n_blocked,n_off,fails,msgs,avg_mA,avg_ms
 // Every window is printed on USB Serial (the local log), never sent over WiFi.
 //
 // Serial / MQTT commands:
-//   r  record mode     x  run mode
+//   r  record mode     x  run mode     m  measure     ?  print status
 //   g  start/stop recording      l0..l4  pick the fault label (record mode)
-//   v1..v4  pick the version     t0.80   v3 fixed threshold     s60  summary every 60 windows
-//   ?  print status
+//   v1..v5  pick the version
+//   t0.80   rule 1, when to listen (v3: when to ask the laptop)    u0.80  rule 2, when to ask the laptop (v4)
+//   s60     summary every 60 windows
 
 #include <Preferences.h>
 #include "fan_config.h"
@@ -22,7 +29,7 @@
 #include "fan_features.h"
 #include "model_step1.h"
 #include "model_step2.h"
-#include "policy.h"
+#include "thresholds.h"
 #include "net.h"
 
 enum Mode { MODE_RECORD = 0, MODE_RUN = 1 };
@@ -30,10 +37,12 @@ enum Mode { MODE_RECORD = 0, MODE_RUN = 1 };
 static Preferences prefs;
 static int mode = MODE_RECORD;
 static int version = DEFAULT_VERSION;
-static float threshold = DEFAULT_THRESHOLD;
+static float ruleT = DEFAULT_T;          // fixed rule 1 (v3, v4)
+static float ruleU = DEFAULT_U;          // fixed rule 2 (v4)
 static int summaryEvery = DEFAULT_SUMMARY_EVERY;
 static int label = 0;
 static bool recording = false;
+static volatile bool measureRequested = false;
 static uint32_t winId = 0;
 static float feat[N_FEAT];
 
@@ -41,7 +50,7 @@ static float feat[N_FEAT];
 static int alertPublished = -1, alertCandidate = -1, alertCount = 0;
 static uint32_t sumFirst = 1;
 static int sumN = 0, sumSteps[3] = {0, 0, 0}, sumCls[N_LABELS] = {0}, sumFails = 0, sumMsgs = 0;
-static double sumMJ = 0;
+static double sumQ = 0, sumMs = 0;       // mA x ms and ms, for the time weighted average current
 
 // ---------- buttons (interrupts, so presses are never missed) ----------
 static volatile bool btnRecHit = false, btnLabelHit = false;
@@ -65,39 +74,42 @@ static void beep(int times, int ms = 70) {
 static void saveSettings() {
   prefs.putInt("mode", mode);
   prefs.putInt("ver", version);
-  prefs.putFloat("thr", threshold);
+  prefs.putFloat("thr", ruleT);
+  prefs.putFloat("thu", ruleU);
   prefs.putInt("sum", summaryEvery);
 }
 
 static void resetSummary() {
   sumFirst = winId + 1;
   sumN = sumFails = sumMsgs = 0;
-  sumMJ = 0;
+  sumQ = sumMs = 0;
   for (int i = 0; i < 3; i++) sumSteps[i] = 0;
   for (int i = 0; i < N_LABELS; i++) sumCls[i] = 0;
 }
 
-// One small message: first,last,version,n,step1,step2,step3,n_normal..n_off,mJ,fails,msgs
+// first,last,version,n,step1,step2,step3,n_normal,n_imbalance,n_obstruction,n_blocked,n_off,fails,msgs,avg_mA,avg_ms
+// avg_mA is time weighted, so energy per window (mJ) = avg_mA x 5 V x avg_ms / 1000. nan without the INA219.
 static void sendSummary() {
   if (sumN == 0) return;
-  char msg[160];
+  char msg[192];
   int k = snprintf(msg, sizeof(msg), "%lu,%lu,%d,%d,%d,%d,%d", (unsigned long)sumFirst, (unsigned long)winId,
                    version, sumN, sumSteps[0], sumSteps[1], sumSteps[2]);
   for (int i = 0; i < N_LABELS; i++) k += snprintf(msg + k, sizeof(msg) - k, ",%d", sumCls[i]);
-  snprintf(msg + k, sizeof(msg) - k, ",%.0f,%d,%d", sumMJ, sumFails, sumMsgs + 1);
+  float avgMa = sumMs > 0 ? (float)(sumQ / sumMs) : NAN;
+  snprintf(msg + k, sizeof(msg) - k, ",%d,%d,%.2f,%.0f", sumFails, sumMsgs + 1, avgMa, sumMs / sumN);
   netPublish("fan/summary", msg);
   resetSummary();
 }
 
-// Sends fan/alert only when the fan's state really changed. Returns true if a message went out.
-static bool checkAlert(int cls, float conf) {
+// Sends fan/alert only when the decided state really changed. Returns true if a message went out.
+static bool checkAlert(int cls, float conf, int step) {
   if (cls < 0) return false;
   if (cls == alertCandidate) alertCount++;
   else { alertCandidate = cls; alertCount = 1; }
   if (alertCount >= ALERT_AGREE && cls != alertPublished) {
     alertPublished = cls;
     char msg[48];
-    snprintf(msg, sizeof(msg), "%lu,%d,%.3f", (unsigned long)winId, cls, conf);
+    snprintf(msg, sizeof(msg), "%lu,%d,%.3f,%d", (unsigned long)winId, cls, conf, step);
     netPublish("fan/alert", msg);
     return true;
   }
@@ -105,9 +117,10 @@ static bool checkAlert(int cls, float conf) {
 }
 
 static void printStatus() {
-  Serial.printf("STATUS mode=%s version=%d threshold=%.2f summary=%d label=%s recording=%d mpu=%d ina=%d models=%d/%d policy=%d\n",
-                mode == MODE_RUN ? "run" : "record", version, threshold, summaryEvery, LABELS[label], recording,
-                mpuOk, inaOk, MODEL1_READY, MODEL2_READY, POLICY_READY);
+  Serial.printf("STATUS mode=%s version=%d t=%.2f u=%.2f learned_t=%.2f learned_u=%.2f summary=%d label=%s "
+                "recording=%d mpu=%d ina=%d models=%d/%d\n",
+                mode == MODE_RUN ? "run" : "record", version, ruleT, ruleU, LEARNED_T, LEARNED_U, summaryEvery,
+                LABELS[label], recording, mpuOk, inaOk, MODEL1_READY, MODEL2_READY);
 }
 
 static void handleCommand(const char *cmd) {
@@ -116,11 +129,13 @@ static void handleCommand(const char *cmd) {
   switch (cmd[0]) {
     case 'r': mode = MODE_RECORD; recording = false; saveSettings(); leds(0, 0, 0); break;
     case 'x': mode = MODE_RUN; recording = false; saveSettings(); leds(0, 0, 0); wifiBegin(); break;
+    case 'm': measureRequested = true; Serial.println("Measure mode: starts after this window"); break;
     case 'g': recording = !recording; break;
     case 'l': { int v = atoi(cmd + 1); if (v >= 0 && v < N_LABELS) label = v; } break;
-    case 'v': { int v = atoi(cmd + 1); if (v >= 1 && v <= 4) { sendSummary(); version = v; saveSettings(); } } break;
-    case 't': { float v = atof(cmd + 1); if (v > 0 && v <= 1) { threshold = v; saveSettings(); } } break;
-    case 's': { int v = atoi(cmd + 1); if (v >= 1 && v <= 1000) { summaryEvery = v; saveSettings(); } } break;
+    case 'v': { int v = atoi(cmd + 1); if (v >= 1 && v <= 5) { sendSummary(); version = v; saveSettings(); } } break;
+    case 't': { float v = atof(cmd + 1); if (v >= 0 && v <= 1.01f) { ruleT = v; saveSettings(); } } break;
+    case 'u': { float v = atof(cmd + 1); if (v >= 0 && v <= 1.01f) { ruleU = v; saveSettings(); } } break;
+    case 's': { int v = atoi(cmd + 1); if (v >= 1 && v <= 1000) { sendSummary(); summaryEvery = v; saveSettings(); } } break;
     case '?': break;
     default: Serial.printf("Unknown command: %s\n", cmd); return;
   }
@@ -158,7 +173,7 @@ static void readButtons() {
       beep(label + 1, 50);                 // 1 beep = normal, 2 = imbalance, ...
     } else {
       sendSummary();
-      version = version % 4 + 1;
+      version = version % 5 + 1;
       saveSettings();
       beep(version, 50);                   // beeps = version number
     }
@@ -184,7 +199,9 @@ void setup() {
   prefs.begin("fan", false);
   mode = prefs.getInt("mode", MODE_RECORD);
   version = prefs.getInt("ver", DEFAULT_VERSION);
-  threshold = prefs.getFloat("thr", DEFAULT_THRESHOLD);
+  if (version < 1 || version > 5) version = DEFAULT_VERSION;
+  ruleT = prefs.getFloat("thr", DEFAULT_T);
+  ruleU = prefs.getFloat("thu", DEFAULT_U);
   summaryEvery = prefs.getInt("sum", DEFAULT_SUMMARY_EVERY);
 
   sensorsBegin();
@@ -221,33 +238,30 @@ static void runWindow() {
   captureAccel();
   accelFeatures(feat);
 
+  // v5 uses the learned rules, v3 and v4 the fixed ones
+  const float t = (version == 5) ? LEARNED_T : ruleT;
+  const float u = (version == 5) ? LEARNED_U : ruleU;
   int cls = -1, step = 1, msgs = 0;
-  float conf = 0, second = 0, pw1 = NAN, pw2 = NAN;
+  float conf = 0;
   bool fail = false;
 
-  if (version == 2) {                                   // laptop only
+  if (version == 2) {                                   // every window to the laptop, 12 numbers
     step = 3;
     msgs++;
     fail = !offload(winId, feat, N_ACC_FEAT, cls, conf);
   } else {
-    cls = model1_predict(feat, &conf, &second);
-    float conf1 = conf;
-    bool climb1;
-    if (version == 1) climb1 = false;
-    else if (version == 3 || !POLICY_READY) climb1 = conf < threshold;
-    else { pw1 = gate1_pwrong(conf, conf - second, feat); climb1 = pw1 > CUT1; }
-
-    if (climb1) {                                       // step 2: wake the mic
+    cls = model1_predict(feat, &conf);
+    if (version == 3 && conf < t) {                     // straight to the laptop, 12 numbers, no mic
+      msgs++;
+      int c3; float cf3;
+      if (offload(winId, feat, N_ACC_FEAT, c3, cf3)) { cls = c3; conf = cf3; step = 3; }
+      else fail = true;
+    } else if (version >= 4 && conf < t) {              // step 2: wake the mic for 1 s
       micOn(); captureMic(); micOff();
       micFeatures(feat + N_ACC_FEAT);
-      float c2conf, c2second;
-      int c2 = model2_predict(feat, &c2conf, &c2second);
-      cls = c2; conf = c2conf; step = 2;
-      bool climb2;
-      if (version == 3 || !POLICY_READY) climb2 = c2conf < threshold;
-      else { pw2 = gate2_pwrong(c2conf, c2conf - c2second, conf1, feat); climb2 = pw2 > CUT2; }
-
-      if (climb2) {                                     // step 3: ask the laptop
+      cls = model2_predict(feat, &conf);
+      step = 2;
+      if (conf < u) {                                   // step 3: ask the laptop, 16 numbers
         msgs++;
         int c3; float cf3;
         if (offload(winId, feat, N_FEAT, c3, cf3)) { cls = c3; conf = cf3; step = 3; }
@@ -256,18 +270,19 @@ static void runWindow() {
     }
   }
 
-  if (checkAlert(cls, conf)) msgs++;
+  if (checkAlert(cls, conf, step)) msgs++;
 
+  inaTick();
   uint32_t ms = millis() - t0;
-  float mA = inaAvg();
-  float mJ = mA * 5.0f * ms / 1000.0f;                  // nan if the INA219 isn't wired
+  float mA = inaAvg();                                  // nan if the INA219 isn't wired
 
   sumN++;
   sumSteps[step - 1]++;
   if (cls >= 0 && cls < N_LABELS) sumCls[cls]++;
   sumFails += fail;
   sumMsgs += msgs;
-  sumMJ += mJ;
+  sumQ += (double)mA * ms;
+  sumMs += ms;
   if (sumN >= summaryEvery) { sendSummary(); msgs++; }
 
   bool alert = (cls > 0);
@@ -276,9 +291,87 @@ static void runWindow() {
 
   // The local log: printed on USB, never sent over WiFi.
   const char *name = (cls >= 0 && cls < N_LABELS) ? LABELS[cls] : "unknown";
-  Serial.printf("#%lu v%d step %d  %-11s conf %.2f  pwrong %.2f/%.2f  %.1f mA  %lu ms  radio %d%s\n",
-                (unsigned long)winId, version, step, name, conf, pw1, pw2, mA, (unsigned long)ms, msgs,
+  Serial.printf("#%lu v%d step %d  %-11s conf %.2f  t %.2f u %.2f  %.1f mA  %lu ms  radio %d%s\n",
+                (unsigned long)winId, version, step, name, conf, t, u, mA, (unsigned long)ms, msgs,
                 fail ? "  (laptop didn't answer)" : "");
+}
+
+// ---------- measure mode: the 4 step measurements ----------
+// Each line: MEASURE <step> <what>: runs, average current (time weighted) and average time.
+static void measureLine(char key, const char *what, int runs, double q, double ms, int fails) {
+  Serial.printf("MEASURE %c %-22s runs %d  avg %.1f mA  avg %.0f ms", key, what, runs,
+                ms > 0 ? q / ms : NAN, runs > 0 ? ms / runs : NAN);
+  if (fails) Serial.printf("  (%d no answer)", fails);
+  Serial.println();
+}
+
+static void runMeasure() {
+  measureRequested = false;
+  leds(0, 0, 0);
+  Serial.println("\n=== Measure mode: fan on its own power, don't touch anything ===");
+  if (!inaOk) Serial.println("Note: no INA219, current will show as nan.");
+  wifiBegin();                                          // all 4 with WiFi on, like run mode
+  mqttEnsure();
+
+  double q = 0, tms = 0;
+  float c;
+  // (a) vibration only windows
+  for (int i = 0; i < MEASURE_RUNS; i++) {
+    inaReset();
+    uint32_t t0 = micros();
+    captureAccel(); accelFeatures(feat); model1_predict(feat, &c);
+    inaTick();
+    double ms = (micros() - t0) / 1000.0;
+    q += (double)inaAvg() * ms; tms += ms;
+    netLoop();
+  }
+  measureLine('a', "vibration window", MEASURE_RUNS, q, tms, 0);
+
+  // (b) mic steps: warm up, 1 s of sound, tree 2
+  q = tms = 0;
+  for (int i = 0; i < MEASURE_RUNS; i++) {
+    inaReset();
+    uint32_t t0 = micros();
+    micOn(); captureMic(); micOff(); micFeatures(feat + N_ACC_FEAT); model2_predict(feat, &c);
+    inaTick();
+    double ms = (micros() - t0) / 1000.0;
+    q += (double)inaAvg() * ms; tms += ms;
+    netLoop();
+  }
+  measureLine('b', "mic step", MEASURE_RUNS, q, tms, 0);
+
+  // (c) laptop round trips with 16 numbers (fog_server.py must be running)
+  q = tms = 0;
+  int fails = 0;
+  if (!mqttEnsure()) {
+    Serial.println("MEASURE c laptop round trip      skipped: MQTT not connected");
+  } else {
+    for (int i = 0; i < MEASURE_RUNS; i++) {
+      inaReset();
+      uint32_t t0 = micros();
+      int cls; float cf;
+      if (!offload(900000UL + i, feat, N_FEAT, cls, cf)) fails++;
+      inaTick();
+      double ms = (micros() - t0) / 1000.0;
+      q += (double)inaAvg() * ms; tms += ms;
+      delay(200);
+    }
+    measureLine('c', "laptop round trip", MEASURE_RUNS, q, tms, fails);
+  }
+
+  // (d) idle with WiFi on
+  inaReset();
+  uint32_t t0 = millis();
+  while (millis() - t0 < MEASURE_IDLE_S * 1000UL) {
+    netLoop();
+    inaTick();
+    delay(10);
+  }
+  inaTick();
+  double ms = millis() - t0;
+  measureLine('d', "idle, WiFi on", 1, (double)inaAvg() * ms, ms, 0);
+  Serial.println("=== Measure done. Back to the last mode ===\n");
+  printStatus();
 }
 
 void loop() {
@@ -294,6 +387,7 @@ void loop() {
     if (millis() - last > 3000) { last = millis(); sensorsBegin(); if (mpuOk) Serial.println("MPU6050 found."); }
     return;
   }
+  if (measureRequested) { runMeasure(); return; }
   if (mode == MODE_RECORD) recordWindow();
   else runWindow();
 }

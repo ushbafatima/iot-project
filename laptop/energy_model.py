@@ -12,7 +12,7 @@ I_ACTIVE = 45.0        # mA: S3 awake and sampling, WiFi connected in modem slee
 T_ACCEL = 1.00         # s: one vibration window (step 1, always)
 
 I_MIC = 45.5           # mA: same as active plus the mic board (about 0.5 mA)
-T_MIC = 0.30           # s: 50 ms warm up + 0.25 s of sound (step 2)
+T_MIC = 1.05           # s: 50 ms warm up + 1 s of sound (step 2)
 
 I_TX = 300.0           # mA: WiFi radio sending
 T_TX = 0.05            # s: one MQTT message
@@ -21,7 +21,8 @@ T_WAIT = 0.15          # s: typical round trip on a phone hotspot (the simulator
 
 
 def window_charge(used_mic, offloaded, wait_s=T_WAIT):
-    """Charge (mA s) and time (s) for one window, not counting status reports."""
+    """Charge (mA s) and time (s) for one window, not counting alerts and summaries.
+    An offload costs the same with 12 numbers (v2, v3) or 16 (v4, v5)."""
     q, t = I_ACTIVE * T_ACCEL, T_ACCEL
     if used_mic:
         q += I_MIC * T_MIC
@@ -33,5 +34,5 @@ def window_charge(used_mic, offloaded, wait_s=T_WAIT):
 
 
 def report_charge():
-    """Charge (mA s) and time (s) for one status message. Sent once per batch."""
+    """Charge (mA s) and time (s) for one small message (an alert or a summary)."""
     return I_TX * T_TX, T_TX
