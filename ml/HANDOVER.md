@@ -16,45 +16,58 @@ Where the software proof stands, and what to do next to run it on the fan.
 
 ## 2. What you need to do
 
-### Step 1: fix `train.py` (5 minutes)
+### Who does what (one job per tool)
 
-Add `class_weight="balanced"` to tree 1, tree 2 and both forests. Without it, "normal" (the smallest class) gets ignored: on MaFaulDa, tree 1 got most normal windows wrong. `ml/models.py` already uses it.
+| Tool | Its job | Owner |
+|---|---|---|
+| `laptop/train.py` | Makes **everything the board and laptop run**: tree 1, tree 2, t and u (firmware headers), and the laptop forests (`models/`) | Danish |
+| `ml/run_all.py` | Makes **the report numbers**: every version tested on days never seen, 10 repeats, the 4 checks | Ushba |
+
+Both use the same models (`ladder.py`, the same tree and forest settings) and the same t and u search, so the board runs the same method that `ml/` tested on days it never saw. Nothing is copied by hand between them.
+
+### Step 1: one fix in `train.py` (5 minutes)
+
+Add `class_weight="balanced"` to the 4 models in step 2 of `train.py` (tree 1, tree 2, rf12, rf16), and to the 2 final forests near the end:
+
+```python
+DecisionTreeClassifier(max_depth=4, min_samples_leaf=8, class_weight="balanced", random_state=0)
+RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced", random_state=0)
+```
+
+**Why:** "normal" is the smallest class. Without balanced weights the models mostly ignore it: on MaFaulDa, tree 1 got most normal windows wrong. `ml/models.py` already uses it, so after this fix `train.py` and `ml/` train exactly the same models. (Checked: with balanced weights, the confidence in the exported C code is exactly the confidence Python learns t and u from.)
 
 ### Step 2: record the fan (Phase 5b)
 
+- Flash the current firmware first (mic 0.25 s, `MIC_N` 1000), so the 16 numbers match what the models expect.
 - Record **every fault on at least 3 different days**, and re-tape the sensor each day.
 - Include some subtle faults (tiny Blu Tack, a light paper touch). Without them, every version scores about 100% and the comparison shows nothing.
-- **Keep `record.py`'s file names** (`rec_YYYYMMDD_HHMMSS.csv`) in `laptop/data/`. The date in the name decides the test day: the code trains on some days and tests on a day it never saw.
-- Flash the current firmware first (mic 0.25 s, `MIC_N` 1000), so the 16 numbers match what the models expect.
+- **Keep `record.py`'s file names** (`rec_YYYYMMDD_HHMMSS.csv`) in `laptop/data/`. The date in the name is the test day.
+- **Send the recordings to Ushba** (a zip on Drive or WhatsApp): `laptop/data/` isn't in git, so pushing doesn't share them.
 
-### Step 3: run the software on the fan (Phase 5c)
+### Step 3: the report numbers on the fan (Phase 5c, Ushba)
 
-One command:
+Ushba puts the recordings in `laptop/data/` and runs:
 
 ```powershell
 python ml/run_all.py --dataset fan
 ```
 
-It writes 2 things:
+- Trains on some days and tests on a day it never saw, every day once, and writes `results/fan/RESULTS.md` (tables, the 4 checks, graphs).
+- Refuses to run with fewer than 3 days, or with files missing any of the 16 numbers.
+- It also writes device files into `ml/device_files/fan/` (not in git). **Don't flash these**: they're only there to cross-check that `ml/` and `train.py` learn about the same t and u. The board's files come from Step 4.
 
-| What | Where | In git? |
-|---|---|---|
-| The fan's results report (tables, checks, graphs) | `results/fan/RESULTS.md` | yes |
-| The fan's device files: tree 1, tree 2, learned t and u | `ml/device_files/fan/` | no (rebuilt by the command) |
+### Step 4: the board and laptop models for the live test (Phase 5d)
 
-It refuses to run with fewer than 3 days, or with files missing any of the 16 numbers.
+From the `laptop/` folder:
 
-### Step 4: load the fan models for the live test (Phase 5d)
+```powershell
+python train.py --data "data/rec_*.csv"
+```
 
-The order matters, because `train.py` also writes the device files:
-
-1. Run `python laptop/train.py` first, for the **laptop forests** (with Step 1's fix).
-2. **Then** copy the files from `ml/device_files/fan/`, so they replace what `train.py` wrote:
-   - `model_step1.h`, `model_step2.h`, `thresholds.h` → `firmware/fan_monitor/`
-   - `thresholds.json` → `laptop/models/`
-3. Flash, and run V1–V5 live.
-
-**Why take t and u from `ml/` and not from `train.py`?** `train.py` learns t and u from the trees' answers on their **own training data**, where the trees look more confident than they really are. That gives a t and u that are too low: the board would listen and ask the laptop less often than it should, and miss more faults. `ml/` learns t and u from answers on data the trees **didn't** train on, so the confidences are honest. The trees themselves are the same method in both.
+- Give `--data` explicitly: the default `data/*.csv` would also pick up simulated fans (`sim_*.csv`).
+- It writes `model_step1.h`, `model_step2.h`, `thresholds.h` into `firmware/fan_monitor/`, and the forests and `thresholds.json` into `laptop/models/` (what `fog_server.py` and `sim_device.py` load).
+- Then flash, start `fog_server.py`, and run V1–V5 live (`v1` … `v5` on `fan/cmd`).
+- Compare: t and u printed by `train.py` vs the ones in `results/fan/RESULTS.md` should be close. If they're far apart, tell Ushba before the live test: it would mean one recording day is very different from the others.
 
 ## 3. Where things are
 
