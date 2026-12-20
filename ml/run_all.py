@@ -1,21 +1,25 @@
-"""One command for the whole software proof on MaFaulDa (Part 1, Phases 1-4).
+"""One command for the whole software proof: Phases 1-4 on MaFaulDa, or Phases 2-4 on
+fan recordings (Phase 5c). The same code runs on both; ml/datasets.py holds the differences.
 
-    python ml/run_all.py                 10 repeats (about 5 minutes)
-    python ml/run_all.py --repeats 2     quicker
-    python ml/run_all.py --prepare       rebuild the windows and features first
+    python ml/run_all.py                         MaFaulDa, 10 repeats (about 5 minutes)
+    python ml/run_all.py --repeats 2             quicker
+    python ml/run_all.py --prepare               rebuild the MaFaulDa windows and features first
+    python ml/run_all.py --dataset fan           fan recordings, laptop/data/rec_*.csv, test day by day
+    python ml/run_all.py --dataset fan --files "x/*.csv" --group-by file
 
 What it does:
-  1. Phase 1  builds the windows and the 16 numbers, only if they are missing (or --prepare)
+  1. Phase 1  MaFaulDa only: builds the windows and the 16 numbers if missing (or --prepare).
+              (The fan's 16 numbers come straight from the board through record.py.)
   2. Phase 2  the "can the ladder work" check
-  3. Phase 4  every version (V1, V2, V2MIC, NOMIC, V3, V4) on the main test, repeated with
-              different splits and model randomness, so every number has an error bar.
-              The hard test is run once.
-  4. Writes   results/mafaulda/RESULTS.md  with every table, check and graph (kept in git,
-              so the group can read the results without downloading the dataset)
+  3. Phase 4  every version (V1, V2, V2MIC, NOMIC, V3, V4) on the main test, repeated so
+              every number has an error bar. Other tests (MaFaulDa's hard test) run once.
+  4. Writes   results/<dataset>/RESULTS.md  with every table, check and graph (kept in git,
+              so the group can read the results without the data)
 
-What changes between repeats: which recordings are tested together (still covering the
-whole speed range) and the models' randomness. What stays fixed: the windows themselves,
-including the sensor noise added in Phase 1.
+What changes between repeats:
+  MaFaulDa  which recordings are tested together (still covering the whole speed range)
+            and the models' randomness. The windows (and their sensor noise) stay fixed.
+  fan       only the models' randomness: the days are what they are.
 """
 import argparse
 import datetime
@@ -26,45 +30,47 @@ import sys
 import time
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA_RES = ROOT / "data" / "results"
-REPORT = ROOT / "results" / "mafaulda"
-sys.path.insert(0, str(ROOT / "laptop"))
-sys.path.insert(0, str(ROOT / "ml"))
-
-import check_unsure as C  # noqa: E402
-import learn_policy as L  # noqa: E402
-import score_results as S  # noqa: E402
+from paths import ROOT, report_dir
+import check_unsure as C
+import learn_policy as L
+import score_results as S
 
 LAM = 1500.0
 METRICS = ["macro_f1", "accuracy", "mJ_per_window", "pct_vibration", "pct_mic", "pct_laptop", "msgs_per_100"]
 
 
-def data_ready():
-    idx = ROOT / "data" / "windows" / "mafaulda_index.csv"
-    feats = list((ROOT / "data" / "features").glob("mafaulda_group*.csv"))
-    return idx.exists() and len(feats) == 5 and "speed_band" in pd.read_csv(idx, nrows=1).columns
+def phase1(ds, force):
+    """MaFaulDa: build the data if needed. Returns lines describing the data for the report."""
+    if ds.name == "mafaulda":
+        if force or not ds.ready():
+            print("Phase 1: building windows and features...", flush=True)
+            subprocess.run([sys.executable, str(ROOT / "ml" / "prepare_mafaulda.py")], check=True)
+        else:
+            print("Phase 1: windows and features already there (use --prepare to rebuild)")
+        meta = json.loads(ds.meta.read_text())
+        return [f"- {meta['recordings']} recordings → {meta['windows']} windows of 1 s "
+                f"(vibration 1,000 × 3 at 1 kHz, sound {meta.get('mic_s', 1.0)} s at 4 kHz)",
+                f"- Clipped readings: vibration {100 * meta['clipped_share']['vibration']:.3f}%, "
+                f"sound {100 * meta['clipped_share']['sound']:.3f}%"]
+    df = ds.load()
+    counts = df["label"].value_counts().sort_index()
+    key = "day" if "day" in df.columns else "recording"
+    per_group = df.groupby("group").agg(name=(key, "first"), windows=("label", "size"))
+    return [f"- {df['recording'].nunique()} recording files → {len(df)} windows, "
+            f"{len(per_group)} test groups ({'days' if key == 'day' else 'files'})",
+            "- Windows per label: " + ", ".join(f"{ds.labels.get(k, k)} {v}" for k, v in counts.items()),
+            "- Windows per test group: " + ", ".join(f"{r.name} {r.windows}" for r in per_group.itertuples())]
 
 
-def phase1(force):
-    if force or not data_ready():
-        print("Phase 1: building windows and features...", flush=True)
-        subprocess.run([sys.executable, str(ROOT / "ml" / "prepare_mafaulda.py")], check=True)
-    else:
-        print("Phase 1: windows and features already there (use --prepare to rebuild)")
-    return json.loads((ROOT / "data" / "windows" / "mafaulda_meta.json").read_text())
-
-
-def phase4_repeats(n):
+def phase4_repeats(ds, n):
     scores, curves, checks, beaten = [], [], [], []
     first = None
     for seed in range(n):
         t0 = time.time()
         print(f"\nPhase 4, main test, repeat {seed + 1}/{n}...", flush=True)
-        run = L.run_once(C.load(seed), "group", LAM, seed)
+        run = L.run_once(ds.load(seed), ds.tests["main"][0], LAM, seed)
         if seed == 0:
             first = run
         scores.append(run["scores"].reset_index().assign(repeat=seed))
@@ -132,31 +138,33 @@ def pm(mean, std, nd=3):
     return f"{mean:.{nd}f} ± {std:.{nd}f}"
 
 
-def write_report(meta, p2_checks, summary, checks, beaten, hard, n, minutes):
-    REPORT.mkdir(parents=True, exist_ok=True)
+TITLES = {"mafaulda": "Software proof on MaFaulDa", "fan": "The same software on our fan (Phase 5c)"}
+
+
+def write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten, others, n, minutes):
+    report.mkdir(parents=True, exist_ok=True)
     order = [v for v in S.ORDER if v in summary.index]
+    changes = ("different splits and model randomness" if ds.repeats_change_split
+               else "different model randomness (the test groups stay the same)")
     lines = [
-        "# Software proof on MaFaulDa: results",
+        f"# {TITLES.get(ds.name, ds.name)}: results",
         "",
-        f"Made by `python ml/run_all.py` on {datetime.date.today()} ({minutes:.0f} min). "
+        f"Made by `{cmd}` on {datetime.date.today()} ({minutes:.0f} min). "
         "Don't edit by hand: run it again instead.",
         "",
-        f"- **Main test:** train on 4 groups, test on the 5th, every group once. Repeated **{n} times** "
-        "with different splits and model randomness. Numbers are **mean ± standard deviation** over the repeats.",
-        "- **Fixed between repeats:** the windows, including the sensor noise added in Phase 1.",
+        f"- **Main test:** {ds.test_text['main']}. Train on all test groups but one, test on that one, "
+        f"every group once. Repeated **{n} times** with {changes}. "
+        "Numbers are **mean ± standard deviation** over the repeats.",
         "- **Energy:** estimated from the part specs (`laptop/energy_model.py`), not measured.",
         f"- **Settings:** V3 threshold {L.V3_THRESHOLD:.2f}; V4 lam {LAM:.0f} mJ per mistake.",
         "- **`V2 + mic (ref)`:** software-only reference (always listen, always send). "
         "It shows the best accuracy possible; it isn't a firmware version and isn't in the checks.",
         "",
-        "## Phase 1: data",
+        "## Data",
         "",
-        f"- {meta['recordings']} recordings → {meta['windows']} windows of 1 s "
-        f"(vibration 1,000 × 3 at 1 kHz, sound {meta.get('mic_s', 1.0)} s at 4 kHz)",
-        f"- Clipped readings: vibration {100 * meta['clipped_share']['vibration']:.3f}%, "
-        f"sound {100 * meta['clipped_share']['sound']:.3f}%",
+        *data_lines,
         "",
-        "## Phase 2: can the ladder work? (split 0)",
+        "## Phase 2: can the ladder work? (repeat 0)",
         "",
     ]
     lines += [f"- **{'PASS' if ok else 'FAIL'}**: {claim}. {why}" for claim, ok, why in p2_checks]
@@ -191,50 +199,63 @@ def write_report(meta, p2_checks, summary, checks, beaten, hard, n, minutes):
               f"{100 * b['energy_saved'].std():.1f}%",
               f"- No fixed threshold is both at least as accurate and at least as cheap as V4 in "
               f"{int(b['not_beaten'].sum())} of {len(b)} repeats (a weaker claim: \"not beaten\", "
-              "not \"clearly better\").",
-              "", "## Hard test (speed bands, run once, reported, not judged)", "",
-              "Test on a fifth of the speeds the models never came near.", ""]
-    rows = [[S.show(v), f"{hard.loc[v, 'macro_f1']:.3f}", f"{hard.loc[v, 'mJ_per_window']:.0f}",
-             f"{hard.loc[v, 'pct_laptop']:.0f}"] for v in order if v in hard.index]
-    lines.append(md_table(["Version", "Macro F1", "mJ per window", "% to laptop"], rows))
+              "not \"clearly better\")."]
+    for name, s in others.items():
+        lines += ["", f"## {name.capitalize()} test (run once, reported, not judged)", "",
+                  ds.test_text[name][0].upper() + ds.test_text[name][1:] + ".", ""]
+        rows = [[S.show(v), f"{s.loc[v, 'macro_f1']:.3f}", f"{s.loc[v, 'mJ_per_window']:.0f}",
+                 f"{s.loc[v, 'pct_laptop']:.0f}"] for v in order if v in s.index]
+        lines.append(md_table(["Version", "Macro F1", "mJ per window", "% to laptop"], rows))
     lines.append("")
-    (REPORT / "RESULTS.md").write_text("\n".join(lines), encoding="utf-8")
+    (report / "RESULTS.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeats", type=int, default=10)
-    ap.add_argument("--prepare", action="store_true", help="rebuild windows and features first")
+    ap.add_argument("--prepare", action="store_true", help="MaFaulDa only: rebuild windows and features first")
+    ap.add_argument("--report", help="folder for RESULTS.md and the graphs (default results/<dataset>)")
+    C.add_dataset_args(ap)
     args = ap.parse_args()
+    ds = C.dataset_from_args(args)
     t0 = time.time()
+    cmd = "python " + " ".join(["ml/run_all.py"] + [a if " " not in a else f'"{a}"' for a in sys.argv[1:]])
 
-    meta = phase1(args.prepare)
+    data_lines = phase1(ds, args.prepare)
 
     print("\n" + "#" * 78 + "\nPhase 2\n" + "#" * 78)
-    p2_checks = C.main()
+    p2_checks = C.main(ds)
 
     print("\n" + "#" * 78 + "\nPhase 4\n" + "#" * 78)
-    scores, curves, checks, beaten, first = phase4_repeats(args.repeats)
+    scores, curves, checks, beaten, first = phase4_repeats(ds, args.repeats)
     summary = scores.groupby("version")[METRICS].agg(["mean", "std"]).fillna(0)
     summary = summary.loc[[v for v in S.ORDER if v in summary.index]]
 
-    print("\nPhase 4, hard test (once)...", flush=True)
-    hard = L.run_once(C.load(0), "speed_band", LAM, 0)
+    data_res = C.out_dir(ds)
+    data_res.mkdir(parents=True, exist_ok=True)
+    others = {}
+    for name, (col, _) in ds.tests.items():
+        if name == "main":
+            continue
+        print(f"\nPhase 4, {name} test (once)...", flush=True)
+        run = L.run_once(ds.load(0), col, LAM, 0)
+        others[name] = run["scores"]
+        run["results"].drop(columns="id").to_csv(data_res / f"phase4_{name}.csv", index=False)
 
-    DATA_RES.mkdir(parents=True, exist_ok=True)
-    scores.to_csv(DATA_RES / "repeats_scores.csv", index=False)
-    curves.to_csv(DATA_RES / "repeats_curves.csv", index=False)
-    checks.to_csv(DATA_RES / "repeats_checks.csv", index=False)
-    first["results"].drop(columns="id").to_csv(DATA_RES / "phase4_main.csv", index=False)
-    hard["results"].drop(columns="id").to_csv(DATA_RES / "phase4_hard.csv", index=False)
+    scores.to_csv(data_res / "repeats_scores.csv", index=False)
+    curves.to_csv(data_res / "repeats_curves.csv", index=False)
+    checks.to_csv(data_res / "repeats_checks.csv", index=False)
+    first["results"].drop(columns="id").to_csv(data_res / "phase4_main.csv", index=False)
 
-    REPORT.mkdir(parents=True, exist_ok=True)
-    main_graph(curves, summary, REPORT / "main_graph.png")
-    S.plot(first["scores"], str(DATA_RES))
-    shutil.copy(DATA_RES / "steps.png", REPORT / "steps.png")
-    shutil.copy(DATA_RES / "phase2_sure_vs_wrong.png", REPORT / "phase2_sure_vs_wrong.png")
+    report = Path(args.report) if args.report else report_dir(ds.name)
+    report.mkdir(parents=True, exist_ok=True)
+    main_graph(curves, summary, report / "main_graph.png")
+    S.plot(first["scores"], str(data_res))
+    shutil.copy(data_res / "steps.png", report / "steps.png")
+    shutil.copy(data_res / "phase2_sure_vs_wrong.png", report / "phase2_sure_vs_wrong.png")
     minutes = (time.time() - t0) / 60
-    write_report(meta, p2_checks, summary, checks, beaten, hard["scores"], args.repeats, minutes)
+    write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten, others,
+                 args.repeats, minutes)
 
     print("\n" + "#" * 78)
     print(f"Done in {minutes:.0f} min. Mean and std over {args.repeats} repeats (main test):")
@@ -249,7 +270,7 @@ def main():
           f"{beaten['f1_gain'].mean():+.3f} (std {beaten['f1_gain'].std():.3f}), energy saved at the "
           f"same accuracy {100 * beaten['energy_saved'].mean():+.1f}% (std {100 * beaten['energy_saved'].std():.1f}%)")
     print(f"No fixed threshold beats V4 in {int(beaten['not_beaten'].sum())} of {len(beaten)} repeats")
-    print(f"\nReport: {REPORT / 'RESULTS.md'}")
+    print(f"\nReport: {report / 'RESULTS.md'}")
 
 
 if __name__ == "__main__":

@@ -1,30 +1,45 @@
 # ml/
 
-The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, Part 1.
+The software proof on a public dataset (MaFaulDa, `docs/PROJECT_PLAN.md` Part 1), and the same code on our fan's recordings (Phase 5c).
 
 ## One command
 
 ```powershell
-python ml/run_all.py          # Phases 1-4, 10 repeats, about 5 minutes
+python ml/run_all.py                    # MaFaulDa: Phases 1-4, 10 repeats, about 5 minutes
+python ml/run_all.py --dataset fan      # fan: laptop/data/rec_*.csv, test on a day never seen
+python ml/run_all.py --repeats 2        # quicker
 ```
 
-It writes `results/mafaulda/RESULTS.md` with every table, check and graph. That folder is kept in git, so the group can read the results without the dataset. Each repeat deals the recordings into test groups differently, so every number comes with an error bar (mean ± std).
+It writes `results/<dataset>/RESULTS.md` with every table, check and graph. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
+
+**Fan recordings** must keep `record.py`'s names (`rec_YYYYMMDD_HHMMSS.csv`): the date in the name is the test group. At least 3 different days are needed. To test on whole files instead (for example Danish's simulated fans): `--files "path/*.csv" --group-by file`.
+
+## Tests
+
+```powershell
+python -m pytest ml/tests -q            # about 15 seconds, needs no data
+```
+
+Run them after changing anything in `ml/`. They check the scoring against hand-worked numbers, the path each window takes down the ladder, that the cutoff search matches `train.py`, the fair test groups, and reading fan recordings.
 
 ## Files
 
 | File | Phase | What it does |
 |---|---|---|
+| `paths.py` | – | Project folders, and access to Danish's shared code in `laptop/` |
+| `datasets.py` | – | Everything dataset-specific: MaFaulDa and fan recordings, their labels and test groups |
+| `models.py` | – | The ladder's models (tree 1, tree 2, rf16, rf12) in one place |
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
-| `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and hard test (reported). Saves `data/results/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
+| `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and, for MaFaulDa, the hard test (reported). Saves `data/results/<dataset>/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
 | `run_ladder.py` | 3 | Trains the models per test group and runs V1, V2, V3 and No-mic on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and No-mic at thresholds 0.30–1.00 (`phase3_threshold_sweep.csv`) |
 | `learn_policy.py` | 4 | Learns the policy (Danish's gates and cutoffs) **only on the training groups**, applies it to the test group, and compares V4 with everything else. Makes the main graph `phase4_main_graph.png`: V3 at every threshold vs V4 at every lam |
-| `run_all.py` | 1–4 | The one command: runs everything with repeats and writes `results/mafaulda/RESULTS.md` |
+| `run_all.py` | 1–4, 5c | The one command: runs everything with repeats and writes `results/<dataset>/RESULTS.md` |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
-## How to run
+## Running the steps one by one
 
-From the project folder:
+From the project folder (each takes `--dataset fan` too, except the MaFaulDa download and prep):
 
 ```powershell
 python ml/download_mafaulda.py
@@ -37,6 +52,8 @@ python ml/learn_policy.py
 `V2MIC` in the results is a software-only reference: always listen and send all 16 numbers to the laptop. It shows the best accuracy possible and what it costs. It is not a firmware version and is not used in the pass/fail checks.
 
 ## Outputs (in `data/`, not uploaded to GitHub)
+
+Results go to `data/results/<dataset>/`. The MaFaulDa windows and features:
 
 | File | What's in it |
 |---|---|

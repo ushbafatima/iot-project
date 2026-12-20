@@ -1,4 +1,5 @@
-"""Phase 3: run the ladder in software on MaFaulDa, for V1, V2, V3 and No-mic.
+"""Phase 3: run the ladder in software, for V1, V2, V3 and No-mic.
+Works on MaFaulDa or fan recordings (--dataset, see ml/datasets.py).
 
 For every test group (train on the other 4, test on this one):
   - train tree 1, tree 2 and the two laptop forests (rf12 = vibration only, rf16 = + mic)
@@ -18,33 +19,25 @@ V4 (the learned policy) is Phase 4.
 
 Run:  python ml/run_ladder.py                  threshold 0.80 (the firmware default)
       python ml/run_ladder.py --threshold 0.7
+      python ml/run_ladder.py --dataset fan
 
-Output in data/results/:
+Output in data/results/<dataset>/ (the hard test only exists for MaFaulDa):
   phase3_main.csv, phase3_hard.csv      results tables (the format score_results.py reads)
   phase3_main/, phase3_hard/            scores and charts from score_results.py
   phase3_threshold_sweep.csv            V3 and No-mic at thresholds 0.30 ... 1.00 (main test),
                                         the "fixed rule" line for Phase 4's main graph
 """
 import argparse
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier
 
-ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "data" / "results"
-sys.path.insert(0, str(ROOT / "laptop"))
-sys.path.insert(0, str(ROOT / "ml"))
-
-import energy_model as E  # noqa: E402
-from common import ACC_FEATURES, FEATURES  # noqa: E402
-from ladder import tree_out_batch  # noqa: E402
-import check_unsure  # noqa: E402
-import score_results  # noqa: E402
-
-TESTS = check_unsure.TESTS          # main -> "group", hard -> "speed_band"
+import paths  # noqa: F401  (sets up access to laptop/)
+import energy_model as E
+from ladder import tree_out_batch
+import check_unsure
+import models
+import score_results
 
 # Energy per path in mJ, from Danish's energy model (status reports not counted:
 # they are the same for every version).
@@ -54,18 +47,7 @@ E_VIB_LAPTOP = E.window_charge(False, True)[0] * E.VOLTS    # step 1 + laptop (V
 E_ALL = E.window_charge(True, True)[0] * E.VOLTS            # step 1 + mic + laptop (V3)
 
 
-def models(seed=0, rf12=True):
-    """tree1, tree2, rf16 from check_unsure (same settings as laptop/train.py), plus rf12."""
-    m = check_unsure.models(seed)
-    rf16, _ = m.pop("laptop")
-    m["rf16"] = (rf16, FEATURES)
-    if rf12:
-        m["rf12"] = (RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced",
-                                            random_state=seed, n_jobs=-1), ACC_FEATURES)
-    return m
-
-
-def predict_folds(df, col, seed=0, rf12=True):
+def predict_folds(df: pd.DataFrame, col: str, seed: int = 0, rf12: bool = True) -> pd.DataFrame:
     """Every model's answer, confidence and margin on every window of df, out of fold
     (each window is predicted by models trained on the other values of df[col])."""
     out = []
@@ -73,7 +55,7 @@ def predict_folds(df, col, seed=0, rf12=True):
         train, test = df[df[col] != g], df[df[col] == g]
         res = test[["id", "label"]].copy()
         res["group"] = g
-        for name, (clf, cols) in models(seed, rf12).items():
+        for name, (clf, cols) in models.ladder_models(seed, rf12).items():
             clf.fit(train[cols].values, train["label"].values)
             cls, conf, margin = tree_out_batch(clf, test[cols].values)
             res[name] = cls
@@ -83,8 +65,9 @@ def predict_folds(df, col, seed=0, rf12=True):
     return pd.concat(out, ignore_index=True)
 
 
-def versions(p, t):
-    """Turn the predictions into results tables (one per version) at threshold t."""
+def versions(p: pd.DataFrame, t: float) -> pd.DataFrame:
+    """Turn the predictions into one results table with every version (V1, V2, V2MIC,
+    NOMIC, V3) at threshold t: one row per window and version."""
     n = len(p)
     climb1 = p["tree1_conf"].to_numpy() < t
     climb2 = p["tree2_conf"].to_numpy() < t
@@ -111,7 +94,7 @@ def versions(p, t):
     return r
 
 
-def sweep(p):
+def sweep(p: pd.DataFrame) -> pd.DataFrame:
     """V3 and No-mic at many thresholds: the fixed rule's accuracy-energy line."""
     labels = sorted(p["label"].unique())
     rows = []
@@ -126,18 +109,17 @@ def sweep(p):
     return pd.DataFrame(rows)
 
 
-def score_and_save(r, name, title):
-    out = OUT_DIR / f"phase3_{name}"
+def score_and_save(r, name, title, out_dir):
+    out = out_dir / f"phase3_{name}"
     out.mkdir(parents=True, exist_ok=True)
-    r.drop(columns="id").to_csv(OUT_DIR / f"phase3_{name}.csv", index=False)
+    r.drop(columns="id").to_csv(out_dir / f"phase3_{name}.csv", index=False)
     s = score_results.score(r)
     print("=" * 78)
     print(title)
     print(s.round({"macro_f1": 3, "accuracy": 3, "mJ_per_window": 1, "pct_vibration": 1,
                    "pct_mic": 1, "pct_laptop": 1, "msgs_per_100": 1}).to_string())
     g = score_results.score_by_group(r)
-    print(f"\nMacro F1 per test {'group' if name == 'main' else 'speed band'}"
-          f" (spread = how much it changes between groups):")
+    print("\nMacro F1 per test group (spread = how much it changes between groups):")
     g["spread"] = g.max(axis=1) - g.min(axis=1)
     print(g.round(3).to_string())
     s.to_csv(out / "scores.csv")
@@ -149,24 +131,25 @@ def score_and_save(r, name, title):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--threshold", type=float, default=0.80, help="fixed rule threshold for V3 and No-mic")
+    check_unsure.add_dataset_args(ap)
     args = ap.parse_args()
+    ds = check_unsure.dataset_from_args(args)
 
-    df = check_unsure.load()
+    df = ds.load()
     print(f"Energy per window (mJ): vibration {E_VIB:.0f}, + mic {E_MIC:.2f}, "
           f"vibration + laptop {E_VIB_LAPTOP:.0f}, vibration + mic + laptop {E_ALL:.2f}")
     print(f"Threshold for V3 and No-mic: {args.threshold:.2f}\n")
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = check_unsure.out_dir(ds)
+    out_dir.mkdir(parents=True, exist_ok=True)
     scores = {}
-    for name, col in TESTS.items():
+    for name, (col, _) in ds.tests.items():
         p = predict_folds(df, col)
         r = versions(p, args.threshold)
-        title = ("MAIN TEST: groups cover the whole speed range, recordings never seen" if name == "main"
-                 else "HARD TEST: test on a speed band the models never came near (reported, not judged)")
-        scores[name] = score_and_save(r, name, title)
+        scores[name] = score_and_save(r, name, f"{name.upper()} TEST: {ds.test_text[name]}", out_dir)
         if name == "main":
             sw = sweep(p)
-            sw.to_csv(OUT_DIR / "phase3_threshold_sweep.csv", index=False)
+            sw.to_csv(out_dir / "phase3_threshold_sweep.csv", index=False)
         print()
 
     s = scores["main"]
@@ -186,7 +169,7 @@ def main():
     print(f"  V3 F1 {f1['V3']:.3f} vs V2 {f1['V2']:.3f}  (gap {f1['V2'] - f1['V3']:+.3f}; goal: within 0.02)")
     print(f"  V3 {mj['V3']:.0f} mJ vs V2 {mj['V2']:.0f} mJ per window "
           f"({100 * (1 - mj['V3'] / mj['V2']):.0f}% less)")
-    print(f"\nSaved results tables, scores, charts and the threshold sweep to {OUT_DIR}")
+    print(f"\nSaved results tables, scores, charts and the threshold sweep to {out_dir}")
 
 
 if __name__ == "__main__":

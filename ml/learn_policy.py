@@ -7,15 +7,16 @@ The policy is Danish's method (laptop/train.py + laptop/ladder.py):
 
 The fair way to test it (nothing is learned from the test windows):
   for every test group g:
-    1. inside the 4 training groups only, train the trees on 3 and predict the 4th,
-       so every training window gets an honest "was the tree right?" answer
+    1. inside the training groups only, train the trees on all but one and predict that
+       one, so every training window gets an honest "was the tree right?" answer
     2. learn the gates and the cutoffs from those answers
-    3. apply the trees (trained on all 4 groups) and the policy to the test group g
+    3. apply the trees (trained on all training groups) and the policy to the test group g
 
 Run:  python ml/learn_policy.py               lam = 1500 mJ (train.py's default)
       python ml/learn_policy.py --lam 2500
+      python ml/learn_policy.py --dataset fan   fan recordings (see ml/datasets.py)
 
-Output in data/results/:
+Output in data/results/<dataset>/ (the hard test only exists for MaFaulDa):
   phase4_main.csv, phase4_hard.csv   results tables: V1, V2, V2MIC, NOMIC, V3 (0.80) and V4
   phase4_main/, phase4_hard/         scores, success checks and charts (score_results.py)
   phase4_main_graph.png              THE main graph: accuracy vs energy, fixed rule (V3 at
@@ -24,7 +25,6 @@ Output in data/results/:
 """
 import argparse
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -32,16 +32,12 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import cross_val_predict
 from sklearn.preprocessing import StandardScaler
 
-ROOT = Path(__file__).resolve().parent.parent
-OUT_DIR = ROOT / "data" / "results"
-sys.path.insert(0, str(ROOT / "laptop"))
-sys.path.insert(0, str(ROOT / "ml"))
-
-from common import FEATURES  # noqa: E402
-from ladder import gate1_inputs, gate2_inputs, p_wrong  # noqa: E402
-import check_unsure  # noqa: E402
-import run_ladder as R  # noqa: E402
-import score_results as S  # noqa: E402
+import paths  # noqa: F401  (sets up access to laptop/)
+from common import FEATURES
+from ladder import gate1_inputs, gate2_inputs, p_wrong
+import check_unsure
+import run_ladder as R
+import score_results as S
 
 LAMS = [0, 100, 250, 500, 1000, 1500, 2500, 4000, 8000, 20000]   # same list as train.py's chart
 GRID = np.linspace(0, 1, 51)                                     # same cutoff grid as train.py
@@ -63,7 +59,8 @@ def fit_gate(X, wrong):
     return (w, b), p_cv
 
 
-def best_cutoffs(pw1, pw2, r1, r2, r3, lam):
+def best_cutoffs(pw1: np.ndarray, pw2: np.ndarray, r1: np.ndarray, r2: np.ndarray,
+                 r3: np.ndarray, lam: float) -> tuple[float, float]:
     """Cutoffs that minimise energy + lam x mistakes (train.py's grid search).
     Same search and same tie-breaking as train.py; the inner loop over b is done
     with arrays so it runs faster."""
@@ -89,7 +86,8 @@ def gate_inputs(p, F):
     return g1, g2
 
 
-def learn_and_apply(df, col, outer, seed=0):
+def learn_and_apply(df: pd.DataFrame, col: str, outer: pd.DataFrame,
+                    seed: int = 0) -> tuple[dict, pd.DataFrame]:
     """V4 results for every lam: {lam: results table}, plus the learned cutoffs."""
     feats = df.set_index("id")[FEATURES]
     v4 = {lam: [] for lam in LAMS}
@@ -124,7 +122,8 @@ def learn_and_apply(df, col, outer, seed=0):
     return {lam: pd.concat(t, ignore_index=True) for lam, t in v4.items()}, pd.DataFrame(learned)
 
 
-def curves(outer, v4):
+def curves(outer: pd.DataFrame, v4: dict) -> pd.DataFrame:
+    """The main graph's two lines: V3 at every threshold and V4 at every lam."""
     labels = sorted(outer["label"].unique())
     sw = R.sweep(outer)
     v3 = sw[sw["version"] == "V3"][["threshold", "macro_f1", "mJ_per_window", "pct_laptop"]]
@@ -135,12 +134,12 @@ def curves(outer, v4):
     return pd.concat([v3, pd.DataFrame(rows)], ignore_index=True)
 
 
-def fixed_part(c):
+def fixed_part(c: pd.DataFrame) -> pd.DataFrame:
     """The fixed rule's line (V3 at every threshold) from curves()."""
     return c[c["rule"].str.startswith("fixed")]
 
 
-def beaten_by_fixed(c):
+def beaten_by_fixed(c: pd.DataFrame) -> list:
     """For each V4 point: is there a fixed threshold that is at least as accurate AND at
     least as cheap? If not, no fixed rule beats it."""
     v3 = c[c["rule"].str.startswith("fixed")]
@@ -185,7 +184,7 @@ def main_graph(c, s, lam, path):
     plt.close(fig)
 
 
-def run_once(df, col, lam, seed=0):
+def run_once(df: pd.DataFrame, col: str, lam: float, seed: int = 0) -> dict:
     """One full Phase 4 run on one split. Returns the results table (V4 at lam), the
     scores, the per-group F1, the curves (V3 thresholds, V4 lams) and the learned cutoffs."""
     outer = R.predict_folds(df, col, seed)
@@ -199,21 +198,24 @@ def run_once(df, col, lam, seed=0):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lam", type=float, default=1500.0, help="cost of one mistake in mJ (must be in LAMS)")
+    check_unsure.add_dataset_args(ap)
     args = ap.parse_args()
     if args.lam not in LAMS:
         sys.exit(f"--lam must be one of {LAMS}")
+    ds = check_unsure.dataset_from_args(args)
 
-    df = check_unsure.load()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for name, col in check_unsure.TESTS.items():
+    df = ds.load()
+    out_dir = check_unsure.out_dir(ds)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, (col, judged) in ds.tests.items():
         print("=" * 78)
-        print("MAIN TEST (judged)" if name == "main" else "HARD TEST (reported, not judged)")
-        print("Learning the policy inside each training split... (takes a few minutes)", flush=True)
+        print(f"{name.upper()} TEST ({'judged' if judged else 'reported, not judged'}): {ds.test_text[name]}")
+        print("Learning the policy inside each training split...", flush=True)
         run = run_once(df, col, args.lam)
         r, s, g, learned = run["results"], run["scores"], run["by_group"], run["learned"]
-        r.drop(columns="id").to_csv(OUT_DIR / f"phase4_{name}.csv", index=False)
+        r.drop(columns="id").to_csv(out_dir / f"phase4_{name}.csv", index=False)
 
-        out = OUT_DIR / f"phase4_{name}"
+        out = out_dir / f"phase4_{name}"
         out.mkdir(exist_ok=True)
         g["spread"] = g.max(axis=1) - g.min(axis=1)
         s.to_csv(out / "scores.csv")
@@ -236,14 +238,14 @@ def main():
 
         if name == "main":
             c = run["curves"]
-            c.to_csv(OUT_DIR / "phase4_curves.csv", index=False)
-            main_graph(c, s, args.lam, OUT_DIR / "phase4_main_graph.png")
+            c.to_csv(out_dir / "phase4_curves.csv", index=False)
+            main_graph(c, s, args.lam, out_dir / "phase4_main_graph.png")
             print("\nDoes any fixed threshold beat V4? (at least as accurate AND at least as cheap)")
             for lam, f1, mj, ok in beaten_by_fixed(c):
                 print(f"  lam {lam:>6.0f}: F1 {f1:.3f} at {mj:5.1f} mJ -> "
                       f"{'no fixed threshold beats it' if ok else 'a fixed threshold beats it'}")
         print()
-    print(f"Saved everything to {OUT_DIR}")
+    print(f"Saved everything to {out_dir}")
 
 
 if __name__ == "__main__":

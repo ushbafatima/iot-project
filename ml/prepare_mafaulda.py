@@ -39,7 +39,6 @@ What happens to each recording (5 s at 50,000 readings per second):
 """
 import io
 import json
-import sys
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -48,15 +47,14 @@ import numpy as np
 import pandas as pd
 from scipy import signal
 
-ROOT = Path(__file__).resolve().parent.parent
-RAW = ROOT / "data" / "raw" / "mafaulda"
-WIN_DIR = ROOT / "data" / "windows"
-FEAT_DIR = ROOT / "data" / "features"
-
+from paths import DATA_DIR
 # Danish's feature code: same 16 numbers as the firmware
-sys.path.insert(0, str(ROOT / "laptop"))
-from common import FEATURES  # noqa: E402
-from sim_features import accel_features, mic_features  # noqa: E402
+from common import FEATURES
+from sim_features import accel_features, mic_features
+
+RAW = DATA_DIR / "raw" / "mafaulda"
+WIN_DIR = DATA_DIR / "windows"
+FEAT_DIR = DATA_DIR / "features"
 
 LAB_HZ = 50_000
 ACC_HZ, MIC_HZ = 1_000, 4_000           # device rates (fan_config.h)
