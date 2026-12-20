@@ -1,5 +1,5 @@
 #pragma once
-// Made by train.py or ml/ (laptop/firmware_export.py). Do not edit by hand.
+// Made by train.py or ml/ (laptop/device_export.py). Do not edit by hand.
 #define MODEL1_READY 1
 static int model1_predict(const float *x, float *conf) {
   if (x[1] <= 5.79626998e-03f) {

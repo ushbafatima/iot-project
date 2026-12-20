@@ -16,12 +16,11 @@ What it does:
          energy per window (mJ) + lam x error rate
      for the full ladder (v5). v3 and v4 keep the fixed 0.80.
   4. Prints v1..v5 on the calibration part: accuracy, macro F1, where windows were decided, energy.
-  5. Writes model_step1.h, model_step2.h and thresholds.h into the firmware folder (firmware_export.py),
+  5. Writes model_step1.h, model_step2.h and thresholds.h into the firmware folder (device_export.py),
      and tree1, tree2, rf12, rf16 and thresholds.json into models/.
 """
 import argparse
 import glob
-import json
 import os
 
 import joblib
@@ -33,7 +32,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 import energy_model as E
 from common import ACC_FEATURES, FEATURES, LABELS
-from firmware_export import write_all
+from device_export import export_device
 from ladder import FIXED_T, FIXED_U, VERSIONS, laptop_n, route, step_of, tree_out_batch
 
 ap = argparse.ArgumentParser()
@@ -120,15 +119,13 @@ rf16 = RandomForestClassifier(n_estimators=150, min_samples_leaf=2, random_state
 
 
 # ---------- 5. export ----------
-write_all(tree1, tree2, learned_t, learned_u, note=f"Learned by train.py with lam = {args.lam:.0f} mJ per mistake.")
+export_device(tree1, tree2, learned_t, learned_u, note=f"Learned by train.py with lam = {args.lam:.0f} mJ per mistake.")
 
 os.makedirs("models", exist_ok=True)
 joblib.dump(tree1, "models/tree1.joblib")
 joblib.dump(tree2, "models/tree2.joblib")
 joblib.dump(rf12, "models/rf12.joblib")
 joblib.dump(rf16, "models/rf16.joblib")
-with open("models/thresholds.json", "w") as fh:
-    json.dump({"t": float(learned_t), "u": float(learned_u)}, fh)
 if os.path.exists("models/policy.joblib"):
     os.remove("models/policy.joblib")                      # left over from the old learned gates
 print("\nSaved models/ (tree1, tree2, rf12, rf16, thresholds.json)")
