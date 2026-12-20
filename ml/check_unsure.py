@@ -55,20 +55,42 @@ MAX_UNSURE = 0.60      # at most 60% (otherwise tree 1 is useless and V2 always 
 WRONG_RATIO = 2.0      # unsure windows are wrong at least 2x as often as sure ones
 
 
-def models():
+def models(seed=0):
     """Same settings as laptop/train.py, plus balanced class weights."""
     cw = "balanced"
     return {
         "tree1": (DecisionTreeClassifier(max_depth=4, min_samples_leaf=8, class_weight=cw,
-                                         random_state=0), ACC_FEATURES),
+                                         random_state=seed), ACC_FEATURES),
         "tree2": (DecisionTreeClassifier(max_depth=5, min_samples_leaf=8, class_weight=cw,
-                                         random_state=0), FEATURES),
+                                         random_state=seed), FEATURES),
         "laptop": (RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight=cw,
-                                          random_state=0, n_jobs=-1), FEATURES),
+                                          random_state=seed, n_jobs=-1), FEATURES),
     }
 
 
-def load():
+def deal_groups(index, seed):
+    """Test group per recording for repeat `seed`.
+    seed 0: the fixed dealing from prepare_mafaulda.py (1st -> 0, 2nd -> 1, ...).
+    seed > 0: within each fault type and severity, sorted by speed, every block of 5
+    neighbouring recordings gets groups 0-4 in a random order. Every group still covers
+    the whole speed range, but which recordings are tested together changes."""
+    per_rec = index.groupby("recording")[["label", "severity", "speed_hz"]].first()
+    if seed == 0:
+        rank = per_rec.groupby(["label", "severity"])["speed_hz"].rank(method="first").astype(int) - 1
+        return rank % 5
+    rng = np.random.default_rng(seed)
+    groups = {}
+    for _, d in per_rec.groupby(["label", "severity"]):
+        recs = d.sort_values("speed_hz").index.to_list()
+        for start in range(0, len(recs), 5):
+            block = recs[start:start + 5]
+            for rec, g in zip(block, rng.permutation(5)):
+                groups[rec] = int(g)
+    return pd.Series(groups)
+
+
+def load(seed=0):
+    """All windows with their 16 numbers, test group (dealt for repeat `seed`) and speed band."""
     files = sorted(FEAT_DIR.glob("mafaulda_group*.csv"))
     if len(files) != 5 or not INDEX.exists():
         sys.exit("feature files or index missing. Run ml/prepare_mafaulda.py first")
@@ -81,16 +103,18 @@ def load():
                   left_on="time", right_on="id", how="left")
     if df["group"].isna().any():
         sys.exit("feature files and index don't match. Run ml/prepare_mafaulda.py again")
+    if seed:
+        df["group"] = df["recording"].map(deal_groups(index, seed))
     return df
 
 
-def run_folds(df, col):
+def run_folds(df, col, seed=0):
     out = []
     for g in sorted(df[col].unique()):
         train, test = df[df[col] != g], df[df[col] == g]
         res = test[["id", "recording", "speed_hz", "label"]].copy()
         res["test_group"] = g
-        for name, (clf, cols) in models().items():
+        for name, (clf, cols) in models(seed).items():
             clf.fit(train[cols].values, train["label"].values)
             proba = clf.predict_proba(test[cols].values)
             res[name] = clf.classes_[proba.argmax(1)]
@@ -178,6 +202,7 @@ def report_main(r):
     passed = all(ok for _, ok, _ in checks)
     print("\nResult:", "PASS, the ladder has something to do on this data." if passed
           else "FAIL, see docs/PROJECT_PLAN.md Phase 2: make the task harder before going on.")
+    return checks
 
 
 def report_hard(r):
@@ -216,13 +241,14 @@ def plot(r, path):
 def main():
     df = load()
     results = {name: run_folds(df, col) for name, col in TESTS.items()}
-    report_main(results["main"])
+    checks = report_main(results["main"])
     report_hard(results["hard"])
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     pd.concat([r.assign(test=name) for name, r in results.items()], ignore_index=True) \
         .to_csv(OUT_DIR / "phase2_predictions.csv", index=False)
     plot(results["main"], OUT_DIR / "phase2_sure_vs_wrong.png")
     print(f"\nSaved predictions and chart to {OUT_DIR}")
+    return checks
 
 
 if __name__ == "__main__":

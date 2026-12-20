@@ -54,17 +54,18 @@ E_VIB_LAPTOP = E.window_charge(False, True)[0] * E.VOLTS    # step 1 + laptop (V
 E_ALL = E.window_charge(True, True)[0] * E.VOLTS            # step 1 + mic + laptop (V3)
 
 
-def models():
+def models(seed=0, rf12=True):
     """tree1, tree2, rf16 from check_unsure (same settings as laptop/train.py), plus rf12."""
-    m = check_unsure.models()
+    m = check_unsure.models(seed)
     rf16, _ = m.pop("laptop")
     m["rf16"] = (rf16, FEATURES)
-    m["rf12"] = (RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced",
-                                        random_state=0, n_jobs=-1), ACC_FEATURES)
+    if rf12:
+        m["rf12"] = (RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced",
+                                            random_state=seed, n_jobs=-1), ACC_FEATURES)
     return m
 
 
-def predict_folds(df, col):
+def predict_folds(df, col, seed=0, rf12=True):
     """Every model's answer, confidence and margin on every window of df, out of fold
     (each window is predicted by models trained on the other values of df[col])."""
     out = []
@@ -72,7 +73,7 @@ def predict_folds(df, col):
         train, test = df[df[col] != g], df[df[col] == g]
         res = test[["id", "label"]].copy()
         res["group"] = g
-        for name, (clf, cols) in models().items():
+        for name, (clf, cols) in models(seed, rf12).items():
             clf.fit(train[cols].values, train["label"].values)
             cls, conf, margin = tree_out_batch(clf, test[cols].values)
             res[name] = cls

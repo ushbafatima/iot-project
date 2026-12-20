@@ -64,18 +64,20 @@ def fit_gate(X, wrong):
 
 
 def best_cutoffs(pw1, pw2, r1, r2, r3, lam):
-    """Cutoffs that minimise energy + lam x mistakes (train.py's grid search)."""
+    """Cutoffs that minimise energy + lam x mistakes (train.py's grid search).
+    Same search and same tie-breaking as train.py; the inner loop over b is done
+    with arrays so it runs faster."""
     best = None
+    c2 = pw2[None, :] > GRID[:, None]                     # one row per b
     for a in GRID:
-        c1 = pw1 > a
-        for b in GRID:
-            c2 = pw2 > b
-            step = np.where(~c1, 1, np.where(~c2, 2, 3))
-            right = np.where(step == 1, r1, np.where(step == 2, r2, r3))
-            energy = np.where(step == 1, R.E_VIB, np.where(step == 2, R.E_MIC, R.E_ALL))
-            cost = energy.mean() + lam * (1 - right.mean())
-            if best is None or cost < best[0]:
-                best = (cost, a, b)
+        c1 = (pw1 > a)[None, :]
+        step = np.where(~c1, 1, np.where(~c2, 2, 3))
+        right = np.where(step == 1, r1, np.where(step == 2, r2, r3))
+        energy = np.where(step == 1, R.E_VIB, np.where(step == 2, R.E_MIC, R.E_ALL))
+        cost = energy.mean(1) + lam * (1 - right.mean(1))
+        k = int(np.argmin(cost))
+        if best is None or cost[k] < best[0]:
+            best = (cost[k], a, GRID[k])
     return best[1], best[2]
 # -------------------------------------------------------------------------------
 
@@ -87,7 +89,7 @@ def gate_inputs(p, F):
     return g1, g2
 
 
-def learn_and_apply(df, col, outer):
+def learn_and_apply(df, col, outer, seed=0):
     """V4 results for every lam: {lam: results table}, plus the learned cutoffs."""
     feats = df.set_index("id")[FEATURES]
     v4 = {lam: [] for lam in LAMS}
@@ -95,7 +97,7 @@ def learn_and_apply(df, col, outer):
     for g in sorted(df[col].unique()):
         train = df[df[col] != g]
         # 1. honest answers on the training windows (inner folds, training groups only)
-        inner = R.predict_folds(train, col)
+        inner = R.predict_folds(train, col, seed, rf12=False)
         F_in = feats.loc[inner["id"]].to_numpy()
         lab = inner["label"].to_numpy()
         r1, r2, r3 = (inner["tree1"].to_numpy() == lab, inner["tree2"].to_numpy() == lab,
@@ -131,6 +133,11 @@ def curves(outer, v4):
              "mJ_per_window": t["mJ"].mean(), "pct_laptop": 100 * (t["step"] == 3).mean()}
             for lam, t in v4.items()]
     return pd.concat([v3, pd.DataFrame(rows)], ignore_index=True)
+
+
+def fixed_part(c):
+    """The fixed rule's line (V3 at every threshold) from curves()."""
+    return c[c["rule"].str.startswith("fixed")]
 
 
 def beaten_by_fixed(c):
@@ -178,6 +185,17 @@ def main_graph(c, s, lam, path):
     plt.close(fig)
 
 
+def run_once(df, col, lam, seed=0):
+    """One full Phase 4 run on one split. Returns the results table (V4 at lam), the
+    scores, the per-group F1, the curves (V3 thresholds, V4 lams) and the learned cutoffs."""
+    outer = R.predict_folds(df, col, seed)
+    others = R.versions(outer, V3_THRESHOLD)
+    v4, learned = learn_and_apply(df, col, outer, seed)
+    r = pd.concat([others, v4[lam]], ignore_index=True)
+    return {"results": r, "scores": S.score(r), "by_group": S.score_by_group(r),
+            "curves": curves(outer, v4), "learned": learned}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lam", type=float, default=1500.0, help="cost of one mistake in mJ (must be in LAMS)")
@@ -191,16 +209,12 @@ def main():
         print("=" * 78)
         print("MAIN TEST (judged)" if name == "main" else "HARD TEST (reported, not judged)")
         print("Learning the policy inside each training split... (takes a few minutes)", flush=True)
-        outer = R.predict_folds(df, col)
-        others = R.versions(outer, V3_THRESHOLD)
-        v4, learned = learn_and_apply(df, col, outer)
-        r = pd.concat([others, v4[args.lam]], ignore_index=True)
+        run = run_once(df, col, args.lam)
+        r, s, g, learned = run["results"], run["scores"], run["by_group"], run["learned"]
         r.drop(columns="id").to_csv(OUT_DIR / f"phase4_{name}.csv", index=False)
 
         out = OUT_DIR / f"phase4_{name}"
         out.mkdir(exist_ok=True)
-        s = S.score(r)
-        g = S.score_by_group(r)
         g["spread"] = g.max(axis=1) - g.min(axis=1)
         s.to_csv(out / "scores.csv")
         g.to_csv(out / "scores_by_group.csv")
@@ -217,11 +231,11 @@ def main():
               + ", ".join(f"{int(r.test_group)}: {r.cut1:.2f}/{r.cut2:.2f}" for r in cut.itertuples()))
 
         print("\nSuccess checks (PROJECT_PLAN.md section 5):")
-        for claim, result, why in S.checks(s):
+        for claim, result, why in S.checks(s, fixed_part(run["curves"])):
             print(f"  [{result}] {claim}: {why}")
 
         if name == "main":
-            c = curves(outer, v4)
+            c = run["curves"]
             c.to_csv(OUT_DIR / "phase4_curves.csv", index=False)
             main_graph(c, s, args.lam, OUT_DIR / "phase4_main_graph.png")
             print("\nDoes any fixed threshold beat V4? (at least as accurate AND at least as cheap)")

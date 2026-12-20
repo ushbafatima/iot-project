@@ -2,6 +2,14 @@
 
 The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, Part 1.
 
+## One command
+
+```powershell
+python ml/run_all.py          # Phases 1-4, 10 repeats, about 5 minutes
+```
+
+It writes `results/mafaulda/RESULTS.md` with every table, check and graph. That folder is kept in git, so the group can read the results without the dataset. Each repeat deals the recordings into test groups differently, so every number comes with an error bar (mean ± std).
+
 ## Files
 
 | File | Phase | What it does |
@@ -11,6 +19,7 @@ The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, P
 | `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and hard test (reported). Saves `data/results/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
 | `run_ladder.py` | 3 | Trains the models per test group and runs V1, V2, V3 and No-mic on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and No-mic at thresholds 0.30–1.00 (`phase3_threshold_sweep.csv`) |
 | `learn_policy.py` | 4 | Learns the policy (Danish's gates and cutoffs) **only on the training groups**, applies it to the test group, and compares V4 with everything else. Makes the main graph `phase4_main_graph.png`: V3 at every threshold vs V4 at every lam |
+| `run_all.py` | 1–4 | The one command: runs everything with repeats and writes `results/mafaulda/RESULTS.md` |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
 ## How to run

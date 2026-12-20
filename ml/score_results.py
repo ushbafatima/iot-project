@@ -107,8 +107,26 @@ def score_by_group(df):
     return t.loc[[v for v in ORDER if v in t.index]]
 
 
-def checks(s):
-    """Return a list of (claim, result, explanation). result is PASS, FAIL or SKIP."""
+def learning_helps(f4, e4, fixed):
+    """Compare V4 with the fixed rule (V3) at the SAME energy and at the SAME accuracy,
+    as the plan says. `fixed` = V3 at many thresholds (columns macro_f1, mJ_per_window).
+    Returns (ok, explanation, F1 gained at the same energy, share of energy saved at the
+    same accuracy)."""
+    by_e = fixed.sort_values("mJ_per_window")
+    by_f = fixed.sort_values("macro_f1")
+    f3 = float(np.interp(e4, by_e["mJ_per_window"], by_e["macro_f1"]))   # V3 accuracy at V4's energy
+    e3 = float(np.interp(f4, by_f["macro_f1"], by_f["mJ_per_window"]))   # V3 energy at V4's accuracy
+    more_acc = f4 - f3 >= SAME_F1
+    less_energy = (e3 - e4) / e3 >= SAME_MJ
+    why = (f"at V4's energy ({e4:.0f} mJ) the fixed rule reaches F1 {f3:.3f} vs V4 {f4:.3f} "
+           f"({f4 - f3:+.3f}, need +{SAME_F1}); to reach V4's F1 it needs {e3:.0f} mJ vs V4 {e4:.0f} "
+           f"({100 * (e3 - e4) / e3:+.1f}% saved, need {100 * SAME_MJ:.0f}%)")
+    return more_acc or less_energy, why, f4 - f3, (e3 - e4) / e3
+
+
+def checks(s, fixed_curve=None):
+    """Return a list of (claim, result, explanation). result is PASS, FAIL or SKIP.
+    fixed_curve: V3 at many thresholds (from learn_policy.py), needed for "Learning helps"."""
     have = set(s.index)
     f1 = s["macro_f1"]
     mj = s["mJ_per_window"]
@@ -145,15 +163,11 @@ def checks(s):
         skip(claim, ["V3", "NOMIC"])
 
     claim = "Learning helps"
-    if {"V3", "V4"} <= have:
-        less_energy = mj["V4"] < mj["V3"] and f1["V4"] >= f1["V3"] - SAME_F1
-        more_acc = f1["V4"] > f1["V3"] + SAME_F1 and mj["V4"] <= mj["V3"] * (1 + SAME_MJ)
-        ok = less_energy or more_acc
-        out.append((claim, "PASS" if ok else "FAIL",
-                    f"V4 {mj['V4']:.1f} mJ, F1 {f1['V4']:.3f} vs V3 {mj['V3']:.1f} mJ, "
-                    f"F1 {f1['V3']:.3f}"))
+    if "V4" in have and fixed_curve is not None and len(fixed_curve) >= 2:
+        ok, why, _, _ = learning_helps(f1["V4"], mj["V4"], fixed_curve)
+        out.append((claim, "PASS" if ok else "FAIL", why))
     else:
-        skip(claim, ["V3", "V4"])
+        skip(claim, ["V4", "V3 at several thresholds (run learn_policy.py or run_all.py)"])
     return out
 
 
