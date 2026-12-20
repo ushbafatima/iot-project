@@ -12,6 +12,21 @@ python ml/run_all.py --repeats 2        # quicker
 
 It writes `results/<dataset>/RESULTS.md` with every table, check and graph. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
 
+It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/device_files/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched.
+
+## The versions
+
+The route each window takes comes from Danish's `laptop/ladder.py` (`route`), the same logic as the firmware.
+
+| Version | How it decides |
+|---|---|
+| V1 | Tree 1 only |
+| V2 | Every window to the laptop (12 vibration numbers) |
+| V3 | Tree 1, then the laptop (12 numbers) if tree 1's confidence < t. No sound step |
+| V4 | Full ladder, fixed t = u = 0.80 |
+| V5 | Full ladder, t and u **learned** (our method) |
+| V2 + mic (ref) | Software only: always listen and send all 16 numbers. Not in the checks |
+
 **Fan recordings** must keep `record.py`'s names (`rec_YYYYMMDD_HHMMSS.csv`): the date in the name is the test group. At least 3 different days are needed. To test on whole files instead (for example Danish's simulated fans): `--files "path/*.csv" --group-by file`.
 
 ## Tests
@@ -20,7 +35,7 @@ It writes `results/<dataset>/RESULTS.md` with every table, check and graph. That
 python -m pytest ml/tests -q            # about 15 seconds, needs no data
 ```
 
-Run them after changing anything in `ml/`. They check the scoring against hand-worked numbers, the path each window takes down the ladder, that the cutoff search matches `train.py`, the fair test groups, and reading fan recordings.
+Run them after changing anything in `ml/`. They check the scoring against hand-worked numbers, that every version takes the same path as `ladder.route`, that the t and u search gives exactly what `train.py`'s search gives, the fair test groups, and reading fan recordings.
 
 ## Files
 
@@ -32,8 +47,8 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
 | `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and, for MaFaulDa, the hard test (reported). Saves `data/results/<dataset>/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
-| `run_ladder.py` | 3 | Trains the models per test group and runs V1, V2, V3 and No-mic on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and No-mic at thresholds 0.30–1.00 (`phase3_threshold_sweep.csv`) |
-| `learn_policy.py` | 4 | Learns the policy (Danish's gates and cutoffs) **only on the training groups**, applies it to the test group, and compares V4 with everything else. Makes the main graph `phase4_main_graph.png`: V3 at every threshold vs V4 at every lam |
+| `run_ladder.py` | 3 | Trains the models per test group and runs V1–V4 on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and V4 with t = u from 0.30 to 1.00 (`phase3_threshold_sweep.csv`) |
+| `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Can also write the device files |
 | `run_all.py` | 1–4, 5c | The one command: runs everything with repeats and writes `results/<dataset>/RESULTS.md` |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
@@ -48,8 +63,6 @@ python ml/check_unsure.py
 python ml/run_ladder.py
 python ml/learn_policy.py
 ```
-
-`V2MIC` in the results is a software-only reference: always listen and send all 16 numbers to the laptop. It shows the best accuracy possible and what it costs. It is not a firmware version and is not used in the pass/fail checks.
 
 ## Outputs (in `data/`, not uploaded to GitHub)
 
@@ -80,7 +93,7 @@ python ml/score_results.py data/results/results_*.csv   # real results
 
 | Column | What it is |
 |---|---|
-| `version` | `V1`, `V2`, `V3`, `V4` or `NOMIC` |
+| `version` | `V1` … `V5`, or `V2MIC` |
 | `true` | true label |
 | `step` | which step decided: `1` vibration, `2` mic, `3` laptop |
 | `pred` | predicted label |

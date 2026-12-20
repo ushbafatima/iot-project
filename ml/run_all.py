@@ -11,10 +11,13 @@ What it does:
   1. Phase 1  MaFaulDa only: builds the windows and the 16 numbers if missing (or --prepare).
               (The fan's 16 numbers come straight from the board through record.py.)
   2. Phase 2  the "can the ladder work" check
-  3. Phase 4  every version (V1, V2, V2MIC, NOMIC, V3, V4) on the main test, repeated so
+  3. Phase 4  every version (V1-V5, plus the V2MIC reference) on the main test, repeated so
               every number has an error bar. Other tests (MaFaulDa's hard test) run once.
   4. Writes   results/<dataset>/RESULTS.md  with every table, check and graph (kept in git,
               so the group can read the results without the data)
+  5. Exports  the device files (tree 1, tree 2, learned t and u) trained on ALL the data, with
+              Danish's laptop/device_export.py, into ml/device_files/<dataset>/ (not in git;
+              firmware/ is never touched)
 
 What changes between repeats:
   MaFaulDa  which recordings are tested together (still covering the whole speed range)
@@ -32,7 +35,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from paths import ROOT, report_dir
+from paths import ML_DIR, ROOT, report_dir
+from ladder import FIXED_T, FIXED_U
 import check_unsure as C
 import learn_policy as L
 import score_results as S
@@ -65,7 +69,7 @@ def phase1(ds, force):
 
 
 def phase4_repeats(ds, n):
-    scores, curves, checks, beaten = [], [], [], []
+    scores, curves, checks, beaten, learned = [], [], [], [], []
     first = None
     for seed in range(n):
         t0 = time.time()
@@ -75,18 +79,19 @@ def phase4_repeats(ds, n):
             first = run
         scores.append(run["scores"].reset_index().assign(repeat=seed))
         curves.append(run["curves"].assign(repeat=seed))
+        learned.append(run["learned"].query("lam == @LAM").assign(repeat=seed))
         for claim, result, why in S.checks(run["scores"], L.fixed_part(run["curves"])):
             checks.append({"repeat": seed, "claim": claim, "result": result, "why": why})
-        v4 = [b for b in L.beaten_by_fixed(run["curves"]) if b[0] == LAM][0]
+        v5 = [b for b in L.beaten_by_fixed(run["curves"]) if b[0] == LAM][0]
         s = run["scores"]
-        _, _, gain, saved = S.learning_helps(s.loc["V4", "macro_f1"], s.loc["V4", "mJ_per_window"],
+        _, _, gain, saved = S.learning_helps(s.loc["V5", "macro_f1"], s.loc["V5", "mJ_per_window"],
                                              L.fixed_part(run["curves"]))
-        beaten.append({"not_beaten": v4[3], "f1_gain": gain, "energy_saved": saved})
-        print(f"  V3 F1 {s.loc['V3', 'macro_f1']:.3f} at {s.loc['V3', 'mJ_per_window']:.0f} mJ, "
-              f"V4 F1 {s.loc['V4', 'macro_f1']:.3f} at {s.loc['V4', 'mJ_per_window']:.0f} mJ "
+        beaten.append({"not_beaten": v5[3], "f1_gain": gain, "energy_saved": saved})
+        print(f"  V4 F1 {s.loc['V4', 'macro_f1']:.3f} at {s.loc['V4', 'mJ_per_window']:.0f} mJ, "
+              f"V5 F1 {s.loc['V5', 'macro_f1']:.3f} at {s.loc['V5', 'mJ_per_window']:.0f} mJ "
               f"({time.time() - t0:.0f} s)", flush=True)
     return (pd.concat(scores, ignore_index=True), pd.concat(curves, ignore_index=True),
-            pd.DataFrame(checks), pd.DataFrame(beaten), first)
+            pd.DataFrame(checks), pd.DataFrame(beaten), pd.concat(learned, ignore_index=True), first)
 
 
 def main_graph(curves, summary, path):
@@ -96,21 +101,21 @@ def main_graph(curves, summary, path):
 
     fig, ax = plt.subplots(figsize=(8, 5))
     for rule, color, marker, label in (
-            ("fixed", "#e0a030", "o", "fixed rule (V3), every threshold"),
-            ("learned", "#3b6ea5", "s", "learned policy (V4), every lam")):
+            ("fixed", "#e0a030", "o", "fixed rule (V4), t = u at every value"),
+            ("learned", "#3b6ea5", "s", "learned t and u (V5), every lam")):
         c = curves[curves["rule"].str.startswith(rule)]
         m = c.groupby("setting")[["macro_f1", "mJ_per_window"]].agg(["mean", "std"])
         m = m.sort_values(("mJ_per_window", "mean"))
         x, y, e = m[("mJ_per_window", "mean")], m[("macro_f1", "mean")], m[("macro_f1", "std")].fillna(0)
         ax.plot(x, y, marker=marker, color=color, ms=4, label=label)
         ax.fill_between(x, y - e, y + e, color=color, alpha=0.18, linewidth=0)
-    for v, marker in (("V1", "v"), ("V2", "D"), ("V2MIC", "*"), ("NOMIC", "^")):
+    for v, marker in (("V1", "v"), ("V2", "D"), ("V2MIC", "*"), ("V3", "^")):
         r = summary.loc[v]
         ax.errorbar(r[("mJ_per_window", "mean")], r[("macro_f1", "mean")], yerr=r[("macro_f1", "std")],
                     fmt=marker, color="#555555", ms=7, capsize=3, zorder=3)
         ax.annotate(S.show(v), (r[("mJ_per_window", "mean")], r[("macro_f1", "mean")]),
                     xytext=(7, -12), textcoords="offset points", fontsize=9)
-    for v, txt in (("V3", f"V3 at {L.V3_THRESHOLD:.2f}"), ("V4", f"V4 (lam {LAM:.0f})")):
+    for v, txt in (("V4", f"V4 (fixed {FIXED_T:.2f}/{FIXED_U:.2f})"), ("V5", f"V5 (lam {LAM:.0f})")):
         r = summary.loc[v]
         ax.scatter(r[("mJ_per_window", "mean")], r[("macro_f1", "mean")], s=160, facecolors="none",
                    edgecolors="k", zorder=4)
@@ -119,7 +124,7 @@ def main_graph(curves, summary, path):
     n = curves["repeat"].nunique()
     ax.set_xlabel("Energy per window (mJ, from the part specs)")
     ax.set_ylabel("Macro F1 on recordings never seen")
-    ax.set_title(f"Learned vs fixed offload policy ({n} repeats; band = ±1 std)")
+    ax.set_title(f"Learned vs fixed t and u ({n} repeats; band = ±1 std)")
     ax.margins(x=0.08, y=0.08)
     ax.grid(alpha=0.3)
     ax.legend(loc="lower right", fontsize=9)
@@ -141,7 +146,8 @@ def pm(mean, std, nd=3):
 TITLES = {"mafaulda": "Software proof on MaFaulDa", "fan": "The same software on our fan (Phase 5c)"}
 
 
-def write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten, others, n, minutes):
+def write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten, learned, device,
+                 others, n, minutes):
     report.mkdir(parents=True, exist_ok=True)
     order = [v for v in S.ORDER if v in summary.index]
     changes = ("different splits and model randomness" if ds.repeats_change_split
@@ -156,7 +162,10 @@ def write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten
         f"every group once. Repeated **{n} times** with {changes}. "
         "Numbers are **mean ± standard deviation** over the repeats.",
         "- **Energy:** estimated from the part specs (`laptop/energy_model.py`), not measured.",
-        f"- **Settings:** V3 threshold {L.V3_THRESHOLD:.2f}; V4 lam {LAM:.0f} mJ per mistake.",
+        f"- **Versions:** V1 tree 1 only; V2 everything to the laptop (12 vibration numbers); "
+        f"V3 tree 1, laptop if unsure (no mic); V4 the full ladder with fixed t = u = {FIXED_T:.2f}; "
+        f"V5 the full ladder with t and u learned at lam {LAM:.0f} mJ per mistake "
+        "(Danish's `laptop/ladder.py` decides the route for every version).",
         "- **`V2 + mic (ref)`:** software-only reference (always listen, always send). "
         "It shows the best accuracy possible; it isn't a firmware version and isn't in the checks.",
         "",
@@ -189,17 +198,31 @@ def write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten
     lines.append(md_table(["Claim", "PASS in"], rows))
     b = beaten
     lines += ["",
-              "**Learning helps, in detail.** V4 is compared with the fixed rule's line (V3 at every "
-              "threshold) at the same energy and at the same accuracy. PASS needs at least "
+              "**Learning helps, in detail.** V5 is compared with the fixed rule's line (V4 with "
+              "t = u at every value) at the same energy and at the same accuracy. PASS needs at least "
               f"+{S.SAME_F1} F1 at the same energy, or at least {100 * S.SAME_MJ:.0f}% less energy at "
               "the same accuracy.",
               "",
               f"- F1 gained at the same energy: {pm(b['f1_gain'].mean(), b['f1_gain'].std())}",
               f"- Energy saved at the same accuracy: {100 * b['energy_saved'].mean():.1f}% ± "
               f"{100 * b['energy_saved'].std():.1f}%",
-              f"- No fixed threshold is both at least as accurate and at least as cheap as V4 in "
+              f"- No fixed setting is both at least as accurate and at least as cheap as V5 in "
               f"{int(b['not_beaten'].sum())} of {len(b)} repeats (a weaker claim: \"not beaten\", "
-              "not \"clearly better\")."]
+              "not \"clearly better\").",
+              "",
+              f"**The learned t and u (lam {LAM:.0f}).** Learned again for every test group of every "
+              f"repeat ({len(learned)} times), only from the training groups:",
+              "",
+              f"- t (listen if tree 1's confidence is below t): {pm(learned['t'].mean(), learned['t'].std(), 2)}"
+              f" (from {learned['t'].min():.2f} to {learned['t'].max():.2f})",
+              f"- u (ask the laptop if tree 2's confidence is below u): {pm(learned['u'].mean(), learned['u'].std(), 2)}"
+              f" (from {learned['u'].min():.2f} to {learned['u'].max():.2f})",
+              "",
+              "## Device files",
+              "",
+              f"Tree 1, tree 2 and t = {device[0]:.2f}, u = {device[1]:.2f}, learned on all the data and "
+              "written by Danish's `laptop/device_export.py` into "
+              f"`{device[2]}` (not in git: run this command to make them)."]
     for name, s in others.items():
         lines += ["", f"## {name.capitalize()} test (run once, reported, not judged)", "",
                   ds.test_text[name][0].upper() + ds.test_text[name][1:] + ".", ""]
@@ -227,7 +250,7 @@ def main():
     p2_checks = C.main(ds)
 
     print("\n" + "#" * 78 + "\nPhase 4\n" + "#" * 78)
-    scores, curves, checks, beaten, first = phase4_repeats(ds, args.repeats)
+    scores, curves, checks, beaten, learned, first = phase4_repeats(ds, args.repeats)
     summary = scores.groupby("version")[METRICS].agg(["mean", "std"]).fillna(0)
     summary = summary.loc[[v for v in S.ORDER if v in summary.index]]
 
@@ -245,6 +268,13 @@ def main():
     scores.to_csv(data_res / "repeats_scores.csv", index=False)
     curves.to_csv(data_res / "repeats_curves.csv", index=False)
     checks.to_csv(data_res / "repeats_checks.csv", index=False)
+    learned.to_csv(data_res / "repeats_learned_t_u.csv", index=False)
+
+    dev_dir = ML_DIR / "device_files" / ds.name
+    print(f"\nDevice files: training on all the data and writing to {dev_dir}...", flush=True)
+    t, u = L.export_for_device(ds.load(0), ds.tests["main"][0], LAM, dev_dir,
+                               note=f"{ds.name}, lam {LAM:.0f}, made by ml/run_all.py.")
+    device = (t, u, dev_dir.relative_to(ROOT).as_posix() + "/")
     first["results"].drop(columns="id").to_csv(data_res / "phase4_main.csv", index=False)
 
     report = Path(args.report) if args.report else report_dir(ds.name)
@@ -254,8 +284,8 @@ def main():
     shutil.copy(data_res / "steps.png", report / "steps.png")
     shutil.copy(data_res / "phase2_sure_vs_wrong.png", report / "phase2_sure_vs_wrong.png")
     minutes = (time.time() - t0) / 60
-    write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten, others,
-                 args.repeats, minutes)
+    write_report(ds, cmd, report, data_lines, p2_checks, summary, checks, beaten, learned, device,
+                 others, args.repeats, minutes)
 
     print("\n" + "#" * 78)
     print(f"Done in {minutes:.0f} min. Mean and std over {args.repeats} repeats (main test):")
@@ -266,10 +296,12 @@ def main():
     print("\nChecks passed:")
     for claim, d in checks.groupby("claim", sort=False):
         print(f"  {claim}: {(d['result'] == 'PASS').sum()} of {len(d)}")
-    print(f"V4 vs the fixed rule's line: F1 gained at the same energy "
+    print(f"V5 vs the fixed rule's line: F1 gained at the same energy "
           f"{beaten['f1_gain'].mean():+.3f} (std {beaten['f1_gain'].std():.3f}), energy saved at the "
           f"same accuracy {100 * beaten['energy_saved'].mean():+.1f}% (std {100 * beaten['energy_saved'].std():.1f}%)")
-    print(f"No fixed threshold beats V4 in {int(beaten['not_beaten'].sum())} of {len(beaten)} repeats")
+    print(f"Learned t {learned['t'].mean():.2f} (std {learned['t'].std():.2f}), "
+          f"u {learned['u'].mean():.2f} (std {learned['u'].std():.2f}); device files: t {t:.2f}, u {u:.2f}")
+    print(f"No fixed setting beats V5 in {int(beaten['not_beaten'].sum())} of {len(beaten)} repeats")
     print(f"\nReport: {report / 'RESULTS.md'}")
 
 

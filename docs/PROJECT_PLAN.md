@@ -17,9 +17,9 @@ The device decides by itself as much as possible, and uses Wi-Fi as little as po
 ## 2. What's new (our novelty)
 
 - **The ladder:** vibration, then sound only when needed, then the laptop only when still needed.
-- **A learned policy:** instead of a fixed rule like "climb when less than 80% sure", two tiny models (the **gates**) estimate **the chance the current answer is wrong**. The device climbs only when that chance is above a cutoff. The gates and cutoffs are **learned from data**, and the cutoffs balance energy against mistakes.
+- **Learned rules:** the device climbs with 2 rules: **listen** if tree 1's confidence is below **t**, and **ask the laptop** if tree 2's confidence is below **u**. Instead of guessing them (for example 0.80), t and u are **learned from data**: every pair from 0.00 to 1.00 is tried, and the pair with the lowest **energy + lam × mistakes** wins (lam = how many mJ one mistake "costs").
 
-**Important:** the learning happens **on the laptop, in software, using recorded data** (`laptop/train.py`). The device does **not** learn while running. It only **uses** the learned numbers, which `train.py` writes into `firmware/fan_monitor/policy.h`.
+**Important:** the learning happens **on the laptop, in software, using recorded data** (`laptop/train.py`, and the `ml/` code for the report). The device does **not** learn while running. It only **uses** the 2 learned numbers, which `laptop/device_export.py` writes into `thresholds.h`.
 
 ## 3. The main rule of the plan
 
@@ -28,36 +28,33 @@ The device decides by itself as much as possible, and uses Wi-Fi as little as po
 - **Part 1 (software)** builds and proves the whole method on a public dataset. This is the main work.
 - **Part 2 (hardware)** is a **proof of concept**: it shows the same method works on a real ESP32 and a real fan, and measures real energy.
 
-What moves from software to hardware is **the method and the code**, not the trained models. The public dataset comes from a different machine, so in Part 2 the models and the policy are **trained again on fan recordings, using the same code**.
+What moves from software to hardware is **the method and the code**, not the trained models. The public dataset comes from a different machine, so in Part 2 the models and t and u are **trained again on fan recordings, using the same code**.
 
 ---
 
 ## 4. The versions we compare
 
-These 4 versions exist both in software and on the device (`v1`..`v4` in the firmware):
+These 5 versions exist both in software and on the device (`v1`..`v5` in the firmware). The route each window takes is decided by one shared function, `laptop/ladder.py` (`route`), used by the firmware's logic, the simulator and the `ml/` code.
 
 | Version | How it decides | Why it's in the comparison |
 |---|---|---|
 | **V1** | Tree 1 only. Never listens, never asks the laptop | Cheapest, least accurate |
-| **V2** | Sends every window to the laptop (12 vibration numbers) | Most accurate, most Wi-Fi |
-| **V3** | Full ladder with a **fixed** rule: climb when less than 80% sure, at both steps | Shows whether **learning** helps |
-| **V4** | Full ladder with the **learned policy** | **Our method** |
+| **V2** | Sends every window to the laptop (12 vibration numbers) | Accurate without sound, most Wi-Fi |
+| **V3** | Tree 1, then the laptop (12 numbers) if tree 1's confidence < t. **No sound step** | Shows whether the **sound step** helps |
+| **V4** | Full ladder with **fixed** rules t = u = 0.80 | Shows whether **learning** helps |
+| **V5** | Full ladder with **learned** t and u | **Our method** |
 
-One extra version exists **only in software**, to show whether the sound step is worth it:
-
-| Version | How it decides | Why it's in the comparison |
-|---|---|---|
-| **No-mic** | Tree 1, then straight to the laptop when less than 80% sure. No sound step | Shows whether the **sound step** helps |
+One extra version exists **only in software**, as a reference: **V2 + mic** (always listen, always send all 16 numbers). It shows the best accuracy possible and what it costs. It isn't in the checks.
 
 ## 5. What counts as success
 
 | Claim | How we check it |
 |---|---|
-| V4 is accurate enough | Accuracy within **2%** of V2 |
-| V4 saves energy | V4 uses less energy per window than V2 |
-| The sound step helps | The ladder (V3) uses less energy than No-mic at about the same accuracy |
-| Learning helps | V4 beats V3 on data the models **never saw**: less energy at the same accuracy, or better accuracy at the same energy |
-| The hardware matches the software | On the real device, V4's accuracy, how often it asks the laptop, and energy are close to what the software predicted |
+| V5 is accurate enough | Macro F1 at most **0.02** below V2 |
+| V5 saves energy | V5 uses less energy per window than V2 |
+| The sound step helps | The ladder with sound (V4) uses less energy than the ladder without it (V3) at about the same accuracy (within 0.01 F1) |
+| Learning helps | V5 beats the fixed rules on data the models **never saw**. "Fixed rules" means V4 with t = u at every value from 0.30 to 1.00 (a line on the graph). V5 must give at least **+0.01 F1 at the same energy**, or use at least **5% less energy at the same accuracy** |
+| The hardware matches the software | On the real device, V5's accuracy, how often it asks the laptop, and energy are close to what the software predicted |
 
 Accuracy is reported as **macro F1** (it counts every fault type equally, so the rare ones aren't ignored).
 
@@ -103,9 +100,9 @@ The device does **not** send a status every window. Every window is printed on U
 |---|---|---|---|
 | `fan/features` | device → laptop | only when step 3 is reached | `id,n,f1,...,fn` |
 | `fan/verdict` | laptop → device | answer to `fan/features` | `id,cls,conf` |
-| `fan/alert` | device → laptop | only when the fan's state changes (several windows in a row must agree) | `id,cls,conf` |
-| `fan/summary` | device → laptop | every N windows, **same N in all versions** | `first,last,version,n,step1,step2,step3,n_normal,n_imbalance,n_obstruction,n_blocked,n_off,mJ,fails,msgs` |
-| `fan/cmd` | laptop → device | when we type a command | `v1`..`v4` (version), `t0.80` (V3's fixed rule), `s60` (summary every 60 windows), `x` (run mode), `r` (record mode) |
+| `fan/alert` | device → laptop | only when the fan's state changes (several windows in a row must agree) | `id,cls,conf,step` |
+| `fan/summary` | device → laptop | every N windows, **same N in all versions** | `first,last,version,n,step1,step2,step3,n_normal,n_imbalance,n_obstruction,n_blocked,n_off,fails,msgs,avg_mA,avg_ms` |
+| `fan/cmd` | laptop → device | when we type a command | `v1`..`v5` (version), `t0.80` / `u0.80` (V3's and V4's fixed rules), `s60` (summary every 60 windows), `x` (run mode), `r` (record mode) |
 
 ---
 
@@ -132,8 +129,8 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 |---|---|---|
 | **1. Prepare the data** | Turn the public dataset recordings into raw windows that look like what the device's sensors would record (device sampling rates, sensor units, gravity on z) | Every recording is cut into windows, and the 16 numbers look sensible |
 | **2. Check the idea can work** | Check that tree 1 is **sometimes unsure**, and more often wrong when unsure | There are unsure cases. If not, we make the task harder before going on |
-| **3. Run the ladder in software** | Train tree 1, tree 2 and the laptop model with the method code, and test V1, V2, V3 and No-mic on recordings the models never saw (main test and hard test, see below). Energy comes from the part specs (`laptop/energy_model.py`) | All results make sense |
-| **4. Learn the policy** | Learn the gates and cutoffs on training data only, then test V4 on recordings never seen and compare with the other versions. Every group is tested once | The main graph and table are done |
+| **3. Run the ladder in software** | Train tree 1, tree 2 and the laptop models with the method code, and test V1–V4 on recordings the models never saw (main test and hard test, see below). Energy comes from the part specs (`laptop/energy_model.py`) | All results make sense |
+| **4. Learn t and u** | Learn t and u on training data only, then test V5 on recordings never seen and compare with the other versions. Every group is tested once | The main graph and table are done |
 
 **Datasets:**
 - **Main: MaFaulDa.** A lab machine that spins (a rotor on a shaft). Every recording has a 3-axis vibration sensor **and** a microphone, recorded together.
@@ -151,8 +148,8 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 |---|---|---|
 | **5a. Get the device ready** | Finish the firmware items still open in section 9, and give the fan its own power | Everything works with `fake_s3.py` and the real device |
 | **5b. Record the fan** | Record every fault in record mode, on **at least 3 different days**, re-taping the sensor each day. Include subtle faults (tiny Blu Tack, light paper touch) | Recordings for every fault on every day |
-| **5c. Run the same software on the fan data** | Run the Phase 1–4 code on the fan recordings: train on some days, test on a day never seen, and learn the policy | Fan models and the learned policy |
-| **5d. Live test** | Load the fan models and policy on the device. Run V1–V4 live and measure real energy | Live results are compared with the software's predictions |
+| **5c. Run the same software on the fan data** | Run the Phase 1–4 code on the fan recordings: train on some days, test on a day never seen, and learn t and u | Fan models and the learned t and u |
+| **5d. Live test** | Load the fan models and t and u on the device. Run V1–V5 live and measure real energy | Live results are compared with the software's predictions |
 
 ### Part 3: Finish
 
@@ -166,9 +163,9 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 
 | File | Status |
 |---|---|
-| `firmware/fan_monitor/*` | **Done:** status every window removed, `fan/alert` and `fan/summary` added, learned policy (`policy.h`) used by V4. **Still open:** set `MIC_N` to 1000 in `fan_config.h` (the mic listens 0.25 s, section 6) |
-| `laptop/train.py` | Trains the models and **learns the policy**. Its printed results use the same data it picked the cutoffs on, so they're a bit too optimistic: **quick checks only**. The report numbers come from the Phase 1–4 evaluation on unseen data. **Still open:** add `class_weight="balanced"` to tree 1, tree 2 and both forests |
-| `laptop/ladder.py`, `laptop/energy_model.py` | The ladder logic and the energy estimates, shared by the method code |
+| `firmware/fan_monitor/*` | **Done:** status every window removed, `fan/alert` and `fan/summary` added, V1–V5 with learned t and u (`thresholds.h`) used by V5, the mic listens 0.25 s (`MIC_N` 1000) |
+| `laptop/train.py` | Trains the models and **learns t and u**. Its printed results use the same data it picked the cutoffs on, so they're a bit too optimistic: **quick checks only**. The report numbers come from the Phase 1–4 evaluation on unseen data. **Still open:** add `class_weight="balanced"` to tree 1, tree 2 and both forests |
+| `laptop/ladder.py`, `laptop/energy_model.py`, `laptop/device_export.py` | The ladder logic (`route`), the energy estimates and the writer of the device files, shared by `train.py` and the `ml/` code |
 | `laptop/sim_signals.py`, `sim_features.py`, `generate_data.py`, `sim_device.py` | Simulated fans, for testing the code without hardware. **Not** used for the report results |
 | `laptop/record.py` | Records fan data in Phase 5b |
 | `laptop/fog_server.py` | Answers the device in Phase 5d |
@@ -189,7 +186,7 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 | Person | Work |
 |---|---|
 | **Ushba** | Public dataset (Phases 1–2), the evaluation on unseen data (Phases 3–4 results), Phase 5c, the dashboard |
-| **Danish** | The method code (training, learned policy, ladder), firmware, simulator, Phases 5a, 5b, 5d, and the 4 step measurements (below) |
+| **Danish** | The method code (training, learned t and u, ladder), firmware, simulator, Phases 5a, 5b, 5d, and the 4 step measurements (below) |
 | **Anoosheh** | Energy numbers from the part specs, related work in the report |
 | **Ahmed** | Report and slides, the second dataset (KAIST) if there's time |
 

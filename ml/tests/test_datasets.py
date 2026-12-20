@@ -93,7 +93,7 @@ def test_phase4_runs_end_to_end_on_fan_data(tmp_path):
     ds = datasets.Fan(str(tmp_path / "rec_*.csv"), "day")
     run = L.run_once(ds.load(), "group", 1500.0, seed=0)
     s = run["scores"]
-    assert set(s.index) == {"V1", "V2", "V2MIC", "NOMIC", "V3", "V4"}
+    assert set(s.index) == {"V1", "V2", "V2MIC", "V3", "V4", "V5"}
     assert (s["windows"] == 300).all()
     # every window was tested exactly once per version
     r = run["results"]

@@ -8,9 +8,9 @@ import score_results as S
 
 def tiny_table():
     # Worked out by hand: macro F1 = (2/3 + 2/3 + 1) / 3 = 0.778 for both versions,
-    # V4 energy = (225 + 225 + 293.25 + 443.25) / 4 = 296.625 mJ
+    # V5 energy = (225 + 225 + 293.25 + 443.25) / 4 = 296.625 mJ
     return pd.DataFrame({
-        "version": ["V2"] * 4 + ["V4"] * 4,
+        "version": ["V2"] * 4 + ["V5"] * 4,
         "true":    [0, 1, 1, 2, 0, 1, 1, 2],
         "step":    [3, 3, 3, 3, 1, 1, 2, 3],
         "pred":    [0, 1, 0, 2, 0, 1, 0, 2],
@@ -21,18 +21,18 @@ def tiny_table():
 def test_scores_match_hand_calculation():
     s = S.score(tiny_table())
     assert s.loc["V2", "macro_f1"] == pytest.approx(7 / 9)
-    assert s.loc["V4", "macro_f1"] == pytest.approx(7 / 9)
-    assert s.loc["V4", "mJ_per_window"] == pytest.approx(296.625)
-    assert s.loc["V4", "pct_vibration"] == 50
-    assert s.loc["V4", "pct_mic"] == 25
-    assert s.loc["V4", "msgs_per_100"] == 25
+    assert s.loc["V5", "macro_f1"] == pytest.approx(7 / 9)
+    assert s.loc["V5", "mJ_per_window"] == pytest.approx(296.625)
+    assert s.loc["V5", "pct_vibration"] == 50
+    assert s.loc["V5", "pct_mic"] == 25
+    assert s.loc["V5", "msgs_per_100"] == 25
     assert s.loc["V2", "msgs_per_100"] == 100
 
 
 def test_versions_come_out_in_report_order():
     t = tiny_table()
-    t["version"] = t["version"].replace({"V2": "V4", "V4": "V2"})
-    assert list(S.score(t).index) == ["V2", "V4"]
+    t["version"] = t["version"].replace({"V2": "V5", "V5": "V2"})
+    assert list(S.score(t).index) == ["V2", "V5"]
 
 
 def fixed_line():

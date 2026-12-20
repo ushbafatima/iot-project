@@ -1,30 +1,30 @@
-"""Phase 3: run the ladder in software, for V1, V2, V3 and No-mic.
+"""Phase 3: run the ladder in software for every fixed version (V1-V4).
 Works on MaFaulDa or fan recordings (--dataset, see ml/datasets.py).
 
-For every test group (train on the other 4, test on this one):
-  - train tree 1, tree 2 and the two laptop forests (rf12 = vibration only, rf16 = + mic)
-    with the same settings as laptop/train.py, plus class_weight="balanced"
-  - run each version on every test window and write down which step decided, the
-    answer, and the energy (from laptop/energy_model.py)
+For every test group (train on the others, test on this one):
+  - train tree 1, tree 2 and the two laptop forests (rf12 = vibration only, rf16 = + mic),
+    see ml/models.py
+  - send every test window down each version's path, with Danish's routing
+    (laptop/ladder.py: route), and write down which step decided, the answer and the
+    energy (laptop/energy_model.py)
 
-Versions (the same as the firmware, fan_monitor.ino):
+Versions (the same as the firmware, fan_monitor.ino; t = when to listen, u = when to ask):
   V1     tree 1 only
-  V2     every window to the laptop (rf12, no mic)
-  NOMIC  tree 1, then the laptop (rf12) if tree 1's confidence < threshold
-  V3     tree 1, then mic + tree 2 if confidence < threshold, then the laptop (rf16)
-         if tree 2's confidence < threshold
+  V2     every window to the laptop (rf12, 12 numbers, no mic)
+  V3     tree 1, then the laptop (rf12) if tree 1's confidence < t. No mic
+  V4     full ladder: tree 1; if conf1 < t: mic + tree 2; if conf2 < u: laptop (rf16)
+  V5     same as V4 with LEARNED t and u (Phase 4, learn_policy.py)
   V2MIC  reference only (not a firmware version): always listen, send all 16 numbers to
-         the laptop (rf16). The best accuracy possible here, and what it costs.
-V4 (the learned policy) is Phase 4.
+         the laptop (rf16). The best accuracy possible, and what it costs.
 
-Run:  python ml/run_ladder.py                  threshold 0.80 (the firmware default)
-      python ml/run_ladder.py --threshold 0.7
+Run:  python ml/run_ladder.py                    fixed t = u = 0.80 (the firmware default)
+      python ml/run_ladder.py --t 0.7 --u 0.7
       python ml/run_ladder.py --dataset fan
 
 Output in data/results/<dataset>/ (the hard test only exists for MaFaulDa):
   phase3_main.csv, phase3_hard.csv      results tables (the format score_results.py reads)
   phase3_main/, phase3_hard/            scores and charts from score_results.py
-  phase3_threshold_sweep.csv            V3 and No-mic at thresholds 0.30 ... 1.00 (main test),
+  phase3_threshold_sweep.csv            V3 and V4 with t = u from 0.30 to 1.00 (main test):
                                         the "fixed rule" line for Phase 4's main graph
 """
 import argparse
@@ -34,22 +34,24 @@ import pandas as pd
 
 import paths  # noqa: F401  (sets up access to laptop/)
 import energy_model as E
-from ladder import tree_out_batch
+from ladder import FIXED_T, FIXED_U, laptop_n, route, step_of, tree_out_batch
 import check_unsure
 import models
 import score_results
 
-# Energy per path in mJ, from Danish's energy model (status reports not counted:
-# they are the same for every version).
-E_VIB = E.window_charge(False, False)[0] * E.VOLTS          # step 1 only
-E_MIC = E.window_charge(True, False)[0] * E.VOLTS           # step 1 + mic
-E_VIB_LAPTOP = E.window_charge(False, True)[0] * E.VOLTS    # step 1 + laptop (V2, No-mic)
-E_ALL = E.window_charge(True, True)[0] * E.VOLTS            # step 1 + mic + laptop (V3)
+# Energy of each path in mJ, from Danish's energy model (alerts and summaries not
+# counted: they are the same for every version). Key: (used the mic, asked the laptop).
+ENERGY = {(mic, lap): E.window_charge(mic, lap)[0] * E.VOLTS for mic in (False, True) for lap in (False, True)}
+E_VIB, E_MIC = ENERGY[False, False], ENERGY[True, False]
+E_VIB_LAPTOP, E_ALL = ENERGY[False, True], ENERGY[True, True]
+
+FIXED_VERSIONS = (1, 2, 3, 4)
+SWEEP = np.round(np.linspace(0.30, 1.00, 15), 2)
 
 
 def predict_folds(df: pd.DataFrame, col: str, seed: int = 0, rf12: bool = True) -> pd.DataFrame:
-    """Every model's answer, confidence and margin on every window of df, out of fold
-    (each window is predicted by models trained on the other values of df[col])."""
+    """Every model's answer (and the trees' confidence) on every window of df, out of
+    fold: each window is predicted by models trained on the other values of df[col]."""
     out = []
     for g in sorted(df[col].unique()):
         train, test = df[df[col] != g], df[df[col] == g]
@@ -57,52 +59,41 @@ def predict_folds(df: pd.DataFrame, col: str, seed: int = 0, rf12: bool = True) 
         res["group"] = g
         for name, (clf, cols) in models.ladder_models(seed, rf12).items():
             clf.fit(train[cols].values, train["label"].values)
-            cls, conf, margin = tree_out_batch(clf, test[cols].values)
+            cls, conf = tree_out_batch(clf, test[cols].values)
             res[name] = cls
             res[f"{name}_conf"] = conf
-            res[f"{name}_margin"] = margin
         out.append(res)
     return pd.concat(out, ignore_index=True)
 
 
-def versions(p: pd.DataFrame, t: float) -> pd.DataFrame:
-    """Turn the predictions into one results table with every version (V1, V2, V2MIC,
-    NOMIC, V3) at threshold t: one row per window and version."""
-    n = len(p)
-    climb1 = p["tree1_conf"].to_numpy() < t
-    climb2 = p["tree2_conf"].to_numpy() < t
-    base = {"id": p["id"].to_numpy(), "true": p["label"].to_numpy(), "group": p["group"].to_numpy()}
-    rows = []
+def run_version(p: pd.DataFrame, version: int, t: float, u: float) -> pd.DataFrame:
+    """One version's results table: which step decided each window, the answer, the energy."""
+    mic, lap = route(version, p["tree1_conf"].to_numpy(), p["tree2_conf"].to_numpy(), t, u)
+    laptop = p["rf12"] if laptop_n(version) == 12 else p["rf16"]
+    pred = np.where(lap, laptop, np.where(mic, p["tree2"], p["tree1"]))
+    mj = np.where(lap, np.where(mic, E_ALL, E_VIB_LAPTOP), np.where(mic, E_MIC, E_VIB))
+    return pd.DataFrame({"id": p["id"].to_numpy(), "true": p["label"].to_numpy(),
+                         "group": p["group"].to_numpy(), "version": f"V{version}",
+                         "step": step_of(mic, lap), "pred": pred, "mJ": mj})
 
-    rows.append(pd.DataFrame({**base, "version": "V1", "step": 1, "pred": p["tree1"], "mJ": E_VIB}))
-    rows.append(pd.DataFrame({**base, "version": "V2", "step": 3, "pred": p["rf12"], "mJ": E_VIB_LAPTOP}))
-    # reference only: always listen, always send the 16 numbers
-    rows.append(pd.DataFrame({**base, "version": "V2MIC", "step": 3, "pred": p["rf16"], "mJ": E_ALL}))
 
-    step = np.where(climb1, 3, 1)
-    rows.append(pd.DataFrame({**base, "version": "NOMIC", "step": step,
-                              "pred": np.where(climb1, p["rf12"], p["tree1"]),
-                              "mJ": np.where(climb1, E_VIB_LAPTOP, E_VIB)}))
-
-    step = np.where(~climb1, 1, np.where(~climb2, 2, 3))
-    pred = np.select([step == 1, step == 2], [p["tree1"], p["tree2"]], p["rf16"])
-    mj = np.select([step == 1, step == 2], [E_VIB, E_MIC], E_ALL)
-    rows.append(pd.DataFrame({**base, "version": "V3", "step": step, "pred": pred, "mJ": mj}))
-
-    r = pd.concat(rows, ignore_index=True)
-    assert len(r) == 5 * n
-    return r
+def versions(p: pd.DataFrame, t: float = FIXED_T, u: float = FIXED_U) -> pd.DataFrame:
+    """V1-V4 (with fixed t and u) and the V2MIC reference: one row per window and version."""
+    rows = [run_version(p, v, t, u) for v in FIXED_VERSIONS]
+    rows.append(pd.DataFrame({"id": p["id"].to_numpy(), "true": p["label"].to_numpy(),
+                              "group": p["group"].to_numpy(), "version": "V2MIC", "step": 3,
+                              "pred": p["rf16"].to_numpy(), "mJ": E_ALL}))
+    return pd.concat(rows, ignore_index=True)
 
 
 def sweep(p: pd.DataFrame) -> pd.DataFrame:
-    """V3 and No-mic at many thresholds: the fixed rule's accuracy-energy line."""
+    """V3 and V4 with t = u at many values: the fixed rule's accuracy-energy line."""
     labels = sorted(p["label"].unique())
     rows = []
-    for t in np.round(np.linspace(0.30, 1.00, 15), 2):
-        r = versions(p, t)
-        for v in ("NOMIC", "V3"):
-            d = r[r["version"] == v]
-            rows.append({"version": v, "threshold": t,
+    for t in SWEEP:
+        for v in (3, 4):
+            d = run_version(p, v, t, t)
+            rows.append({"version": f"V{v}", "threshold": t,
                          "macro_f1": score_results.macro_f1(d, labels),
                          "mJ_per_window": d["mJ"].mean(),
                          "pct_laptop": 100 * (d["step"] == 3).mean()})
@@ -130,7 +121,8 @@ def score_and_save(r, name, title, out_dir):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--threshold", type=float, default=0.80, help="fixed rule threshold for V3 and No-mic")
+    ap.add_argument("--t", type=float, default=FIXED_T, help="rule 1, when to listen (V3, V4)")
+    ap.add_argument("--u", type=float, default=FIXED_U, help="rule 2, when to ask the laptop (V4)")
     check_unsure.add_dataset_args(ap)
     args = ap.parse_args()
     ds = check_unsure.dataset_from_args(args)
@@ -138,18 +130,17 @@ def main():
     df = ds.load()
     print(f"Energy per window (mJ): vibration {E_VIB:.0f}, + mic {E_MIC:.2f}, "
           f"vibration + laptop {E_VIB_LAPTOP:.0f}, vibration + mic + laptop {E_ALL:.2f}")
-    print(f"Threshold for V3 and No-mic: {args.threshold:.2f}\n")
+    print(f"Fixed rules: t = {args.t:.2f}, u = {args.u:.2f}\n")
 
     out_dir = check_unsure.out_dir(ds)
     out_dir.mkdir(parents=True, exist_ok=True)
     scores = {}
     for name, (col, _) in ds.tests.items():
         p = predict_folds(df, col)
-        r = versions(p, args.threshold)
+        r = versions(p, args.t, args.u)
         scores[name] = score_and_save(r, name, f"{name.upper()} TEST: {ds.test_text[name]}", out_dir)
         if name == "main":
-            sw = sweep(p)
-            sw.to_csv(out_dir / "phase3_threshold_sweep.csv", index=False)
+            sweep(p).to_csv(out_dir / "phase3_threshold_sweep.csv", index=False)
         print()
 
     s = scores["main"]
@@ -158,17 +149,17 @@ def main():
     print("Phase 3 sanity checks (main test). Results 'make sense' if:")
     sane = [
         ("V1 is the cheapest", mj.idxmin() == "V1"),
-        ("V2 costs the most of V1, V2, No-mic", mj["V2"] >= max(mj["V1"], mj["NOMIC"])),
+        ("V2 costs the most of V1, V2, V3", mj["V2"] >= max(mj["V1"], mj["V3"])),
         ("Asking the laptop beats tree 1 alone (V2 > V1)", f1["V2"] > f1["V1"]),
-        ("No-mic sits between V1 and V2 in energy", mj["V1"] < mj["NOMIC"] < mj["V2"]),
-        ("The ladder (V3) is more accurate than V1", f1["V3"] > f1["V1"]),
+        ("V3 sits between V1 and V2 in energy", mj["V1"] < mj["V3"] < mj["V2"]),
+        ("The full ladder (V4) is more accurate than V1", f1["V4"] > f1["V1"]),
     ]
     for claim, ok in sane:
         print(f"  [{'OK' if ok else 'CHECK'}] {claim}")
-    print("\nHow V3 compares with the goal (Phase 4 must beat these with V4):")
-    print(f"  V3 F1 {f1['V3']:.3f} vs V2 {f1['V2']:.3f}  (gap {f1['V2'] - f1['V3']:+.3f}; goal: within 0.02)")
-    print(f"  V3 {mj['V3']:.0f} mJ vs V2 {mj['V2']:.0f} mJ per window "
-          f"({100 * (1 - mj['V3'] / mj['V2']):.0f}% less)")
+    print("\nHow the fixed ladder (V4) compares with the goal (V5 must do better in Phase 4):")
+    print(f"  V4 F1 {f1['V4']:.3f} vs V2 {f1['V2']:.3f}  (gap {f1['V2'] - f1['V4']:+.3f}; goal: within 0.02)")
+    print(f"  V4 {mj['V4']:.0f} mJ vs V2 {mj['V2']:.0f} mJ per window "
+          f"({100 * (1 - mj['V4'] / mj['V2']):.0f}% less)")
     print(f"\nSaved results tables, scores, charts and the threshold sweep to {out_dir}")
 
 

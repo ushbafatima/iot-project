@@ -6,7 +6,7 @@ MaFaulDa's "normal") is not ignored (agreed change, see docs/PROJECT_PLAN.md).
   tree1  edge, step 1: vibration only (12 numbers)
   tree2  edge, step 2: vibration + mic (16 numbers)
   rf16   laptop, for the full ladder (16 numbers)
-  rf12   laptop, for V2 and No-mic (12 numbers, no mic)
+  rf12   laptop, for V2 and V3 (12 numbers, no mic)
 """
 from paths import ROOT  # noqa: F401  (sets up access to laptop/)
 

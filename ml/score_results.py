@@ -3,7 +3,7 @@
 Input: one or more results CSV files (the "results table" from docs/PROJECT_PLAN.md
 section 7). One row per test window. Columns:
 
-    version   V1, V2, V3, V4, NOMIC, or V2MIC (reference only) (case does not matter)
+    version   V1, V2, V3, V4, V5, or V2MIC (reference only) (case does not matter)
     true      true label (int)
     step      which step decided: 1 vibration, 2 mic, 3 laptop
     pred      predicted label (int)
@@ -30,10 +30,10 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
-ORDER = ["V1", "V2", "V2MIC", "NOMIC", "V3", "V4"]
+ORDER = ["V1", "V2", "V2MIC", "V3", "V4", "V5"]
 # V2MIC = everything to the laptop WITH sound: software-only reference (best possible
 # accuracy and what it costs). Shown in the tables and charts, not used in the checks.
-DISPLAY = {"NOMIC": "No-mic", "V2MIC": "V2 + mic (ref)"}
+DISPLAY = {"V3": "V3 (no mic)", "V2MIC": "V2 + mic (ref)"}
 
 
 def show(v):
@@ -45,7 +45,7 @@ LABELS = {
 }
 
 # Success rules (PROJECT_PLAN.md section 5).
-F1_CLOSE = 0.02   # "within 2%": V4 may be at most 2 points of F1 below V2
+F1_CLOSE = 0.02   # "within 2%": V5 may be at most 2 points of F1 below V2
 SAME_F1 = 0.01    # "about the same accuracy": within 1 point of F1
 SAME_MJ = 0.05    # "about the same energy": within 5%
 
@@ -108,25 +108,25 @@ def score_by_group(df):
 
 
 def learning_helps(f4, e4, fixed):
-    """Compare V4 with the fixed rule (V3) at the SAME energy and at the SAME accuracy,
-    as the plan says. `fixed` = V3 at many thresholds (columns macro_f1, mJ_per_window).
+    """Compare V5 (learned t, u) with the fixed rule (V4, t = u) at the SAME energy and at
+    the SAME accuracy, as the plan says. `fixed` = V4 at many t = u values (columns macro_f1, mJ_per_window).
     Returns (ok, explanation, F1 gained at the same energy, share of energy saved at the
     same accuracy)."""
     by_e = fixed.sort_values("mJ_per_window")
     by_f = fixed.sort_values("macro_f1")
-    f3 = float(np.interp(e4, by_e["mJ_per_window"], by_e["macro_f1"]))   # V3 accuracy at V4's energy
-    e3 = float(np.interp(f4, by_f["macro_f1"], by_f["mJ_per_window"]))   # V3 energy at V4's accuracy
+    f3 = float(np.interp(e4, by_e["mJ_per_window"], by_e["macro_f1"]))   # fixed-rule accuracy at V5's energy
+    e3 = float(np.interp(f4, by_f["macro_f1"], by_f["mJ_per_window"]))   # fixed-rule energy at V5's accuracy
     more_acc = f4 - f3 >= SAME_F1
     less_energy = (e3 - e4) / e3 >= SAME_MJ
-    why = (f"at V4's energy ({e4:.0f} mJ) the fixed rule reaches F1 {f3:.3f} vs V4 {f4:.3f} "
-           f"({f4 - f3:+.3f}, need +{SAME_F1}); to reach V4's F1 it needs {e3:.0f} mJ vs V4 {e4:.0f} "
+    why = (f"at V5's energy ({e4:.0f} mJ) the fixed rule reaches F1 {f3:.3f} vs V5 {f4:.3f} "
+           f"({f4 - f3:+.3f}, need +{SAME_F1}); to reach V5's F1 it needs {e3:.0f} mJ vs V5 {e4:.0f} "
            f"({100 * (e3 - e4) / e3:+.1f}% saved, need {100 * SAME_MJ:.0f}%)")
     return more_acc or less_energy, why, f4 - f3, (e3 - e4) / e3
 
 
 def checks(s, fixed_curve=None):
     """Return a list of (claim, result, explanation). result is PASS, FAIL or SKIP.
-    fixed_curve: V3 at many thresholds (from learn_policy.py), needed for "Learning helps"."""
+    fixed_curve: V4 at many t = u values (from learn_policy.py), needed for "Learning helps"."""
     have = set(s.index)
     f1 = s["macro_f1"]
     mj = s["mJ_per_window"]
@@ -135,39 +135,39 @@ def checks(s, fixed_curve=None):
     def skip(claim, need):
         out.append((claim, "SKIP", f"needs {' and '.join(need)}"))
 
-    claim = "V4 is accurate enough"
-    if {"V2", "V4"} <= have:
-        gap = f1["V2"] - f1["V4"]
+    claim = "V5 is accurate enough"
+    if {"V2", "V5"} <= have:
+        gap = f1["V2"] - f1["V5"]
         ok = gap <= F1_CLOSE
         out.append((claim, "PASS" if ok else "FAIL",
-                    f"V4 F1 {f1['V4']:.3f} vs V2 {f1['V2']:.3f} (gap {gap:+.3f}, allowed {F1_CLOSE})"))
+                    f"V5 F1 {f1['V5']:.3f} vs V2 {f1['V2']:.3f} (gap {gap:+.3f}, allowed {F1_CLOSE})"))
     else:
-        skip(claim, ["V2", "V4"])
+        skip(claim, ["V2", "V5"])
 
-    claim = "V4 saves energy"
-    if {"V2", "V4"} <= have:
-        ok = mj["V4"] < mj["V2"]
+    claim = "V5 saves energy"
+    if {"V2", "V5"} <= have:
+        ok = mj["V5"] < mj["V2"]
         out.append((claim, "PASS" if ok else "FAIL",
-                    f"V4 {mj['V4']:.1f} mJ vs V2 {mj['V2']:.1f} mJ per window "
-                    f"({100 * (1 - mj['V4'] / mj['V2']):.0f}% less)"))
+                    f"V5 {mj['V5']:.1f} mJ vs V2 {mj['V2']:.1f} mJ per window "
+                    f"({100 * (1 - mj['V5'] / mj['V2']):.0f}% less)"))
     else:
-        skip(claim, ["V2", "V4"])
+        skip(claim, ["V2", "V5"])
 
     claim = "The sound step helps"
-    if {"V3", "NOMIC"} <= have:
-        ok = mj["V3"] < mj["NOMIC"] and f1["V3"] >= f1["NOMIC"] - SAME_F1
+    if {"V3", "V4"} <= have:
+        ok = mj["V4"] < mj["V3"] and f1["V4"] >= f1["V3"] - SAME_F1
         out.append((claim, "PASS" if ok else "FAIL",
-                    f"V3 {mj['V3']:.1f} mJ, F1 {f1['V3']:.3f} vs No-mic {mj['NOMIC']:.1f} mJ, "
-                    f"F1 {f1['NOMIC']:.3f}"))
+                    f"V4 (with mic) {mj['V4']:.1f} mJ, F1 {f1['V4']:.3f} vs V3 (no mic) "
+                    f"{mj['V3']:.1f} mJ, F1 {f1['V3']:.3f}"))
     else:
-        skip(claim, ["V3", "NOMIC"])
+        skip(claim, ["V3", "V4"])
 
     claim = "Learning helps"
-    if "V4" in have and fixed_curve is not None and len(fixed_curve) >= 2:
-        ok, why, _, _ = learning_helps(f1["V4"], mj["V4"], fixed_curve)
+    if "V5" in have and fixed_curve is not None and len(fixed_curve) >= 2:
+        ok, why, _, _ = learning_helps(f1["V5"], mj["V5"], fixed_curve)
         out.append((claim, "PASS" if ok else "FAIL", why))
     else:
-        skip(claim, ["V4", "V3 at several thresholds (run learn_policy.py or run_all.py)"])
+        skip(claim, ["V5", "V4 at several t = u (run learn_policy.py or run_all.py)"])
     return out
 
 
@@ -225,7 +225,7 @@ def demo_table():
         wrong = rng.random(n) < wrong_share
         pred[wrong] = (true[wrong] + 1) % 3
         mj = np.array([E[s] for s in steps])
-        if version in ("V3", "V4"):
+        if version in ("V4", "V5"):
             mj[steps == 3] = E_both
         return pd.DataFrame({"version": version, "true": true, "step": steps,
                              "pred": pred, "mJ": mj, "group": group})
@@ -237,9 +237,9 @@ def demo_table():
     return pd.concat([
         make("V1", np.ones(n, int), 0.20),
         make("V2", np.full(n, 3), 0.03),
-        make("NOMIC", np.where(rng.random(n) < 0.70, 1, 3), 0.05),
-        make("V3", steps_with(0.70, 0.20), 0.05),
-        make("V4", steps_with(0.80, 0.15), 0.04),
+        make("V3", np.where(rng.random(n) < 0.70, 1, 3), 0.05),
+        make("V4", steps_with(0.70, 0.20), 0.05),
+        make("V5", steps_with(0.80, 0.15), 0.04),
     ], ignore_index=True)
 
 
