@@ -73,7 +73,7 @@ The public dataset has different faults (for example misalignment). That's fine:
 
 ### The 16 numbers (features)
 
-Calculated the same way in the firmware (`firmware/fan_monitor/fan_features.h`) and in Python (`laptop/sim_features.py`). Vibration uses 1 second at 1,000 readings per second. Sound uses 4,000 readings per second (how long the mic listens is still open, see section 12).
+Calculated the same way in the firmware (`firmware/fan_monitor/fan_features.h`) and in Python (`laptop/sim_features.py`). Vibration uses 1 second at 1,000 readings per second. Sound uses **0.25 seconds** at 4,000 readings per second (1,000 readings), after a 50 ms warm-up. Why 0.25 s: on MaFaulDa it is as accurate as 1 s (tree 2 F1 0.870 vs 0.866), and it keeps the mic step cheap (about 68 mJ). 1 s would cost about 239 mJ, more than asking the laptop (150 mJ), which would break the ladder.
 
 | # | Name | Meaning |
 |---|---|---|
@@ -115,7 +115,7 @@ The software has two owners. To work independently, they only share **two file f
 
 | Format | From → to | What's in it |
 |---|---|---|
-| **Raw windows** | Ushba → Danish's method code | Per window: 1,000 × 3 vibration readings (MPU6050 counts), the mic readings (ADC counts), the label, and the group (which speed range) |
+| **Raw windows** | Ushba → Danish's method code | Per window: 1,000 × 3 vibration readings (MPU6050 counts), the mic readings (ADC counts), the label, the test group (0–4) and the speed band (0–4, for the hard test) |
 | **Results table** | Danish's method code → Ushba's evaluation | Per test window: true label, the step that decided (1, 2 or 3), predicted label, energy used |
 
 Because of this, Danish can keep improving the method code, and Ushba's data and evaluation keep working.
@@ -132,14 +132,16 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 |---|---|---|
 | **1. Prepare the data** | Turn the public dataset recordings into raw windows that look like what the device's sensors would record (device sampling rates, sensor units, gravity on z) | Every recording is cut into windows, and the 16 numbers look sensible |
 | **2. Check the idea can work** | Check that tree 1 is **sometimes unsure**, and more often wrong when unsure | There are unsure cases. If not, we make the task harder before going on |
-| **3. Run the ladder in software** | Train tree 1, tree 2 and the laptop model with the method code, and test V1, V2, V3 and No-mic on speed ranges the models never saw. Energy comes from the part specs (`laptop/energy_model.py`) | All results make sense |
-| **4. Learn the policy** | Learn the gates and cutoffs on training data only, then test V4 on unseen speed ranges and compare with the other versions. Repeat with different splits | The main graph and table are done |
+| **3. Run the ladder in software** | Train tree 1, tree 2 and the laptop model with the method code, and test V1, V2, V3 and No-mic on recordings the models never saw (main test and hard test, see below). Energy comes from the part specs (`laptop/energy_model.py`) | All results make sense |
+| **4. Learn the policy** | Learn the gates and cutoffs on training data only, then test V4 on recordings never seen and compare with the other versions. Every group is tested once | The main graph and table are done |
 
 **Datasets:**
 - **Main: MaFaulDa.** A lab machine that spins (a rotor on a shaft). Every recording has a 3-axis vibration sensor **and** a microphone, recorded together.
   - We use 3 parts, 579 recordings: **normal** (49), **imbalance** (333, from light to heavy) and **horizontal misalignment** (197).
   - Each recording is 5 seconds at 50,000 readings per second, at speeds from about 700 to 3,600 rpm.
-  - **Fair test:** train on some speed ranges, test on a speed range the models never saw.
+  - **Main test (the pass/fail numbers):** the recordings are split into 5 groups by "dealing them out" by speed, within each fault type and severity. So every group covers the whole speed range. Train on 4 groups, test on the 5th, and repeat so every group is tested once. Test recordings are always new and at speeds never trained on, but inside the working range, like the fan on a new day.
+  - **Hard test (reported, not judged):** the same, but the 5 groups are speed bands (slowest fifth, ..., fastest fifth). The models must guess at speeds far outside what they trained on. This shows the limits honestly.
+  - **Training setting:** every model uses `class_weight="balanced"`, so the small "normal" class (8% of windows) isn't ignored. Without it, tree 1 got most normal windows wrong (Phase 2 check).
   - Downloaded from a Kaggle copy, because the official server is often down: `python ml/download_mafaulda.py`.
 - **Second (optional): KAIST.** It has sound only for 5 recordings (normal and bearing faults, one load, 60 seconds each), so it's small and only allows a weaker test (train on the start of each recording, test on the end). Use only if there's time.
 
@@ -164,8 +166,8 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 
 | File | Status |
 |---|---|
-| `firmware/fan_monitor/*` | **Done:** status every window removed, `fan/alert` and `fan/summary` added, learned policy (`policy.h`) used by V4. **Still open:** the mic listening time (section 12) |
-| `laptop/train.py` | Trains the models and **learns the policy**. Its printed results use the same data it picked the cutoffs on, so they're a bit too optimistic: **quick checks only**. The report numbers come from the Phase 1–4 evaluation on unseen data |
+| `firmware/fan_monitor/*` | **Done:** status every window removed, `fan/alert` and `fan/summary` added, learned policy (`policy.h`) used by V4. **Still open:** set `MIC_N` to 1000 in `fan_config.h` (the mic listens 0.25 s, section 6) |
+| `laptop/train.py` | Trains the models and **learns the policy**. Its printed results use the same data it picked the cutoffs on, so they're a bit too optimistic: **quick checks only**. The report numbers come from the Phase 1–4 evaluation on unseen data. **Still open:** add `class_weight="balanced"` to tree 1, tree 2 and both forests |
 | `laptop/ladder.py`, `laptop/energy_model.py` | The ladder logic and the energy estimates, shared by the method code |
 | `laptop/sim_signals.py`, `sim_features.py`, `generate_data.py`, `sim_device.py` | Simulated fans, for testing the code without hardware. **Not** used for the report results |
 | `laptop/record.py` | Records fan data in Phase 5b |
@@ -216,6 +218,5 @@ Only if there's time left at the end:
 
 | Question | Who answers |
 |---|---|
-| How long the mic listens: 1 s in the firmware, 0.25 s in `sim_signals.py`, 0.30 s in `energy_model.py`. One value must be picked | Danish |
 | N for `fan/summary` in the experiments | Danish + Ushba |
 | Project deadline, to fix the timeline | Everyone |

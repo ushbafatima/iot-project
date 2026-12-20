@@ -8,7 +8,7 @@ The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, P
 |---|---|---|
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
-| `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Fair test on unseen speed groups. Saves `data/results/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
+| `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and hard test (reported). Saves `data/results/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
 ## How to run
@@ -25,12 +25,17 @@ python ml/check_unsure.py
 
 | File | What's in it |
 |---|---|
-| `data/windows/mafaulda_windows.npz` | Raw windows: `vib` (1,000 × 3 MPU6050 counts), `mic` (4,000 ADC counts), `label`, `group` |
+| `data/windows/mafaulda_windows.npz` | Raw windows: `vib` (1,000 × 3 MPU6050 counts), `mic` (1,000 ADC counts = 0.25 s), `label`, `group`, `speed_band` |
 | `data/windows/mafaulda_index.csv` | One row per window: recording, label, severity, speed, speed group |
 | `data/windows/mafaulda_meta.json` | Every setting and scale used, for the report |
 | `data/features/mafaulda_group0.csv` … `group4.csv` | The 16 numbers per window, in the same CSV format as `laptop/record.py`, one file per speed group |
 
-Labels: `0 normal, 1 imbalance, 2 misalignment`. Speed groups: `0` slowest … `4` fastest.
+Labels: `0 normal, 1 imbalance, 2 misalignment`.
+
+- **`group` (0–4), for the main test.** Recordings are dealt out by speed within each fault type and severity, so every group covers the whole speed range.
+- **`speed_band` (0–4), for the hard test only.** `0` is the slowest fifth of recordings, `4` the fastest.
+
+The feature files are split by `group`. Their `time` column is the window `id` in `mafaulda_index.csv`, so the speed band can be looked up there.
 
 ## Scoring (`score_results.py`)
 

@@ -2,10 +2,11 @@
 
 Input:  data/raw/mafaulda/<part>/.../<speed>.csv.zip   (from ml/download_mafaulda.py)
 Output: data/windows/mafaulda_windows.npz    raw windows (the agreed "raw windows" format)
-        data/windows/mafaulda_index.csv      one row per window: label, speed, group, ...
+        data/windows/mafaulda_index.csv      one row per window: label, speed, group, speed band, ...
         data/windows/mafaulda_meta.json      every setting and scale used (for the report)
         data/features/mafaulda_group<g>.csv  the 16 numbers per window, in the same CSV format
-                                             as laptop/record.py, one file per speed group
+                                             as laptop/record.py, one file per test group
+                                             ("time" = the window id in mafaulda_index.csv)
 
 Run from the project folder:
     python ml/prepare_mafaulda.py
@@ -24,9 +25,17 @@ What happens to each recording (5 s at 50,000 readings per second):
        sound     -> 12-bit ADC counts centred at 2,048; the strongest 0.1% map to +-1,500
   5. A little sensor noise is added, like the cheap sensors would have (fixed random seed):
        MPU6050 about 5 mg, ADC about 4 counts.
-  6. Cut into 1 second windows: 5 per recording, 1,000 x 3 vibration + 4,000 sound readings.
-  7. Each recording gets a speed group (0 = slowest ... 4 = fastest, equal numbers of
-     recordings), so we can train on some speeds and test on speeds never seen.
+  6. Cut into 1 second windows: 5 per recording, 1,000 x 3 vibration readings, plus the
+     first 0.25 s of sound in that second (1,000 readings), because the mic only listens
+     for 0.25 s when tree 1 is unsure.
+  7. Each recording gets a test group (0 ... 4), so we can train on 4 groups and test on
+     recordings never seen. Recordings are "dealt out like cards": within each fault type
+     and severity, sorted by speed, 1st -> group 0, 2nd -> group 1, ... 6th -> group 0 again.
+     So every group covers the whole speed range, with every fault type and severity, and
+     a test recording is always at a speed the models never trained on.
+  8. Each recording also gets a speed band (0 = slowest ... 4 = fastest, equal numbers of
+     recordings). It is only for the extra "hard test": train on 4 bands, test on the 5th,
+     so the models must guess at speeds far outside what they trained on.
 """
 import io
 import json
@@ -52,7 +61,9 @@ from sim_features import accel_features, mic_features  # noqa: E402
 LAB_HZ = 50_000
 ACC_HZ, MIC_HZ = 1_000, 4_000           # device rates (fan_config.h)
 WIN_S = 1.0
-ACC_N, MIC_N = int(ACC_HZ * WIN_S), int(MIC_HZ * WIN_S)
+MIC_S = 0.25                            # the mic listens 0.25 s (agreed, PROJECT_PLAN.md)
+ACC_N, MIC_N = int(ACC_HZ * WIN_S), int(MIC_HZ * MIC_S)
+MIC_STEP = int(MIC_HZ * WIN_S)          # sound readings per 1 s window, before cutting
 MPU_LPF_HZ = 184                        # sensors.h: accel low-pass 184 Hz
 COUNTS_PER_G = 8192                     # +-4 g range
 VIB_TOP_G = 2.5                         # strongest 0.1% of vibration -> 2.5 g
@@ -123,12 +134,12 @@ def main() -> None:
     win_vib, win_mic, rows = [], [], []
     clip_vib = clip_mic = total_vib = total_mic = 0
     for info, v, m in zip(infos, vibs, mics):
-        n_win = min(len(v) // ACC_N, len(m) // MIC_N)
+        n_win = min(len(v) // ACC_N, len(m) // MIC_STEP)
         for w in range(n_win):
             a = v[w * ACC_N:(w + 1) * ACC_N] * vib_to_counts
             a[:, 2] += COUNTS_PER_G                          # gravity on z
             a += rng.normal(0, NOISE_G * COUNTS_PER_G, a.shape)
-            s = 2048 + m[w * MIC_N:(w + 1) * MIC_N] * mic_to_counts
+            s = 2048 + m[w * MIC_STEP:w * MIC_STEP + MIC_N] * mic_to_counts   # first 0.25 s
             s += rng.normal(0, NOISE_ADC, s.shape)
             clip_vib += np.count_nonzero(np.abs(a) > 32767)
             clip_mic += np.count_nonzero((s < 0) | (s > 4095))
@@ -139,10 +150,13 @@ def main() -> None:
             rows.append({**info, "window": w})
 
     index = pd.DataFrame(rows)
-    # speed groups: equal numbers of recordings per group
-    per_rec = index.groupby("recording")["speed_hz"].first()
-    groups = pd.qcut(per_rec.rank(method="first"), N_GROUPS, labels=False).astype(int)
-    index["group"] = index["recording"].map(groups)
+    per_rec = index.groupby("recording")[["label", "severity", "speed_hz"]].first()
+    # test groups: dealt out by speed within each fault type and severity
+    rank = per_rec.groupby(["label", "severity"])["speed_hz"].rank(method="first").astype(int) - 1
+    index["group"] = index["recording"].map(rank % N_GROUPS)
+    # speed bands (hard test only): equal numbers of recordings, slowest to fastest
+    bands = pd.qcut(per_rec["speed_hz"].rank(method="first"), N_GROUPS, labels=False).astype(int)
+    index["speed_band"] = index["recording"].map(bands)
     index.insert(0, "id", np.arange(len(index)))
     index["label_name"] = index["label"].map(lambda i: LABEL_NAMES[i])
 
@@ -150,15 +164,17 @@ def main() -> None:
     mic_arr = np.stack(win_mic)
     WIN_DIR.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(WIN_DIR / "mafaulda_windows.npz", vib=vib_arr, mic=mic_arr,
-                        label=index["label"].to_numpy(), group=index["group"].to_numpy())
+                        label=index["label"].to_numpy(), group=index["group"].to_numpy(),
+                        speed_band=index["speed_band"].to_numpy())
     index.to_csv(WIN_DIR / "mafaulda_index.csv", index=False)
 
     group_speeds = index.groupby("group")["speed_hz"].agg(["min", "max"]).round(2)
+    band_speeds = index.groupby("speed_band")["speed_hz"].agg(["min", "max"]).round(2)
     meta = {
         "dataset": "MaFaulDa (Kaggle copy josh101/machinery-fault-database-induction-motor-fault)",
         "labels": LABEL_NAMES,
         "vibration_sensor": "underhang accelerometer; x = radial, y = tangential, z = axial",
-        "acc_hz": ACC_HZ, "mic_hz": MIC_HZ, "window_s": WIN_S,
+        "acc_hz": ACC_HZ, "mic_hz": MIC_HZ, "window_s": WIN_S, "mic_s": MIC_S,
         "mpu_lowpass_hz": MPU_LPF_HZ, "counts_per_g": COUNTS_PER_G, "gravity_axis": "z",
         "vib_scale": {"lab_value_at_99.9pct": vib_top, "maps_to_g": VIB_TOP_G,
                       "counts_per_lab_unit": vib_to_counts},
@@ -166,7 +182,9 @@ def main() -> None:
                       "counts_per_lab_unit": mic_to_counts, "centre": 2048},
         "noise": {"mpu_g": NOISE_G, "adc_counts": NOISE_ADC, "seed": SEED},
         "clipped_share": {"vibration": clip_vib / total_vib, "sound": clip_mic / total_mic},
-        "speed_groups_hz": {int(g): [float(r["min"]), float(r["max"])] for g, r in group_speeds.iterrows()},
+        "groups": "dealt out by speed within each fault type and severity (rank % 5)",
+        "group_speeds_hz": {int(g): [float(r["min"]), float(r["max"])] for g, r in group_speeds.iterrows()},
+        "speed_bands_hz": {int(g): [float(r["min"]), float(r["max"])] for g, r in band_speeds.iterrows()},
         "recordings": int(index["recording"].nunique()), "windows": int(len(index)),
     }
     (WIN_DIR / "mafaulda_meta.json").write_text(json.dumps(meta, indent=2))
@@ -187,11 +205,14 @@ def main() -> None:
     # ---------- Phase 1 check ----------
     print("\n=== Phase 1 check ===")
     print(f"{meta['recordings']} recordings -> {meta['windows']} windows")
-    print("\nWindows per label and speed group:")
+    print("\nWindows per label and test group:")
     print(pd.crosstab(index["label_name"], index["group"], margins=True).to_string())
-    print("\nSpeed groups (turns per second):")
-    for g, (lo, hi) in meta["speed_groups_hz"].items():
+    print("\nTest groups (turns per second): each should cover the whole range")
+    for g, (lo, hi) in meta["group_speeds_hz"].items():
         print(f"  group {g}: {lo:5.1f} to {hi:5.1f}")
+    print("\nSpeed bands, for the hard test only (turns per second):")
+    for g, (lo, hi) in meta["speed_bands_hz"].items():
+        print(f"  band {g}: {lo:5.1f} to {hi:5.1f}")
     print(f"\nClipped readings: vibration {meta['clipped_share']['vibration']:.4%}, "
           f"sound {meta['clipped_share']['sound']:.4%}  (should be close to 0)")
     bad = ~np.isfinite(feats)
