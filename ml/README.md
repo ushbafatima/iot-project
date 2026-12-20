@@ -9,6 +9,8 @@ The software proof on a public dataset (MaFaulDa). See `docs/PROJECT_PLAN.md`, P
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
 | `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and hard test (reported). Saves `data/results/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
+| `run_ladder.py` | 3 | Trains the models per test group and runs V1, V2, V3 and No-mic on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and No-mic at thresholds 0.30–1.00 (`phase3_threshold_sweep.csv`) |
+| `learn_policy.py` | 4 | Learns the policy (Danish's gates and cutoffs) **only on the training groups**, applies it to the test group, and compares V4 with everything else. Makes the main graph `phase4_main_graph.png`: V3 at every threshold vs V4 at every lam |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
 ## How to run
@@ -19,7 +21,11 @@ From the project folder:
 python ml/download_mafaulda.py
 python ml/prepare_mafaulda.py
 python ml/check_unsure.py
+python ml/run_ladder.py
+python ml/learn_policy.py
 ```
+
+`V2MIC` in the results is a software-only reference: always listen and send all 16 numbers to the laptop. It shows the best accuracy possible and what it costs. It is not a firmware version and is not used in the pass/fail checks.
 
 ## Outputs (in `data/`, not uploaded to GitHub)
 

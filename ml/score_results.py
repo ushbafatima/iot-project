@@ -3,7 +3,7 @@
 Input: one or more results CSV files (the "results table" from docs/PROJECT_PLAN.md
 section 7). One row per test window. Columns:
 
-    version   V1, V2, V3, V4 or NOMIC (case does not matter)
+    version   V1, V2, V3, V4, NOMIC, or V2MIC (reference only) (case does not matter)
     true      true label (int)
     step      which step decided: 1 vibration, 2 mic, 3 laptop
     pred      predicted label (int)
@@ -30,7 +30,14 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
-ORDER = ["V1", "V2", "NOMIC", "V3", "V4"]
+ORDER = ["V1", "V2", "V2MIC", "NOMIC", "V3", "V4"]
+# V2MIC = everything to the laptop WITH sound: software-only reference (best possible
+# accuracy and what it costs). Shown in the tables and charts, not used in the checks.
+DISPLAY = {"NOMIC": "No-mic", "V2MIC": "V2 + mic (ref)"}
+
+
+def show(v):
+    return DISPLAY.get(v, v)
 STEP_NAMES = {1: "vibration", 2: "mic", 3: "laptop"}
 LABELS = {
     "mafaulda": {0: "normal", 1: "imbalance", 2: "misalignment"},
@@ -159,7 +166,7 @@ def plot(s, out_dir):
     fig, ax = plt.subplots(figsize=(6, 4.5))
     ax.scatter(s["mJ_per_window"], s["macro_f1"], s=60, color="#3b6ea5", zorder=3)
     for v, r in s.iterrows():
-        ax.annotate("No-mic" if v == "NOMIC" else v, (r["mJ_per_window"], r["macro_f1"]),
+        ax.annotate(show(v), (r["mJ_per_window"], r["macro_f1"]),
                     xytext=(6, 4), textcoords="offset points")
     ax.margins(x=0.12, y=0.08)
     ax.set_xlabel("Energy per window (mJ)")
@@ -172,7 +179,7 @@ def plot(s, out_dir):
 
     # Who decided: stacked bars, one per version.
     fig, ax = plt.subplots(figsize=(7, 4.5))
-    names =["No-mic" if v == "NOMIC" else v for v in s.index]
+    names = [show(v) for v in s.index]
     bottom = np.zeros(len(s))
     colors = {"vibration": "#3b6ea5", "mic": "#e0a030", "laptop": "#c0504d"}
     for name in STEP_NAMES.values():
