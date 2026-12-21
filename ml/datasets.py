@@ -5,6 +5,8 @@
   fan        our fan, recorded with laptop/record.py (Phase 5c). Test group = the
              recording DAY (train on some days, test on a day never seen), or the file.
 
+Scripts take the dataset from the command line with add_args(ap) and from_args(args).
+
 Each dataset gives:
   name, label names, the tests (which column is the test group), and
   load(seed) -> one row per window: id, label, the 16 numbers, recording, plus the
@@ -12,6 +14,7 @@ Each dataset gives:
                 allows one (MaFaulDa); the fan's days are fixed, so only the models'
                 randomness changes between repeats.
 """
+import argparse
 import re
 import sys
 from pathlib import Path
@@ -141,3 +144,16 @@ def get(name: str, files: str | None = None, group_by: str = "day"):
     if name == "fan":
         return Fan(files or "laptop/data/rec_*.csv", group_by)
     raise SystemExit(f"unknown dataset {name!r}: use mafaulda or fan")
+
+
+def add_args(ap: argparse.ArgumentParser) -> None:
+    """The --dataset, --files and --group-by options, shared by every script."""
+    ap.add_argument("--dataset", choices=["mafaulda", "fan"], default="mafaulda")
+    ap.add_argument("--files", help='fan only: which CSV files (default "laptop/data/rec_*.csv")')
+    ap.add_argument("--group-by", choices=["day", "file"], default="day",
+                    help="fan only: test on a day never seen (default) or a file never seen")
+
+
+def from_args(args: argparse.Namespace):
+    """The dataset the command line asked for (see add_args)."""
+    return get(args.dataset, args.files, args.group_by)

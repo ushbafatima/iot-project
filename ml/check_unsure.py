@@ -24,7 +24,6 @@ Run:  python ml/check_unsure.py                                   MaFaulDa
       python ml/check_unsure.py --dataset fan --files "x/*.csv" --group-by file
 """
 import argparse
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -42,10 +41,6 @@ UNSURE_BELOW = 0.80
 MIN_UNSURE = 0.05      # at least 5% of windows are unsure (otherwise nothing to ask about)
 MAX_UNSURE = 0.60      # at most 60% (otherwise tree 1 is useless and V2 always wins)
 WRONG_RATIO = 2.0      # unsure windows are wrong at least 2x as often as sure ones
-
-
-def out_dir(ds) -> Path:
-    return paths.results_dir(ds.name)
 
 
 def run_folds(df: pd.DataFrame, col: str, seed: int = 0) -> pd.DataFrame:
@@ -192,33 +187,21 @@ def main(ds=None) -> list:
     """Run the Phase 2 check. Called with no dataset, reads it from the command line."""
     if ds is None:
         ap = argparse.ArgumentParser()
-        add_dataset_args(ap)
-        ds = dataset_from_args(ap.parse_args())
+        datasets.add_args(ap)
+        ds = datasets.from_args(ap.parse_args())
     df = ds.load()
     results = {name: run_folds(df, col) for name, (col, _) in ds.tests.items()}
     checks = report_main(results["main"], ds)
     for name in results:
         if name != "main":
             report_other(name, results[name], ds)
-    out = out_dir(ds)
+    out = paths.results_dir(ds.name)
     out.mkdir(parents=True, exist_ok=True)
     pd.concat([r.assign(test=name) for name, r in results.items()], ignore_index=True) \
         .to_csv(out / "phase2_predictions.csv", index=False)
     plot(results["main"], out / "phase2_sure_vs_wrong.png")
     print(f"\nSaved predictions and chart to {out}")
     return checks
-
-
-def add_dataset_args(ap: argparse.ArgumentParser) -> None:
-    """The --dataset, --files and --group-by options, shared by every script."""
-    ap.add_argument("--dataset", choices=["mafaulda", "fan"], default="mafaulda")
-    ap.add_argument("--files", help='fan only: which CSV files (default "laptop/data/rec_*.csv")')
-    ap.add_argument("--group-by", choices=["day", "file"], default="day",
-                    help="fan only: test on a day never seen (default) or a file never seen")
-
-
-def dataset_from_args(args: argparse.Namespace):
-    return datasets.get(args.dataset, args.files, args.group_by)
 
 
 if __name__ == "__main__":

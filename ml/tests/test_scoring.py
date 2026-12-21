@@ -1,5 +1,4 @@
 """score_results.py: the numbers in the report are computed correctly."""
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -60,3 +59,27 @@ def test_learning_helps_is_skipped_without_the_line():
     s = S.score(tiny_table())
     result = {c: r for c, r, _ in S.checks(s)}
     assert result["Learning helps"] == "SKIP"
+
+
+def test_per_fault_f1_and_confusion_match_hand_calculation():
+    t = tiny_table()
+    pf = S.per_fault_f1(t, [0, 1, 2])
+    # V2: normal found once and once wrongly given to an imbalance window -> 2/3; imbalance 2/3; the third 1
+    assert list(pf.loc["V2"]) == pytest.approx([2 / 3, 2 / 3, 1.0])
+    c = S.confusion(t, "V2", [0, 1, 2])
+    assert c.loc[1, 0] == pytest.approx(50) and c.loc[1, 1] == pytest.approx(50)
+    assert c.loc[0, 0] == pytest.approx(100) and c.loc[2, 2] == pytest.approx(100)
+
+
+def test_checks_per_charge_and_extra_wait_match_hand_calculation():
+    t = pd.DataFrame({"version": "V1", "true": [0, 1], "step": 1, "pred": [0, 1],
+                      "mJ": [225.0, 225.0], "s": [1.0, 1.6]})
+    s = S.score(t).loc["V1"]
+    battery_mj = 2000 * 3.6 * 3.7 * 1000          # 2,000 mAh at 3.7 V = 26.64 kJ
+    assert s["checks_per_charge"] == pytest.approx(battery_mj / 225)        # 118,400 checks
+    assert s["extra_ms"] == pytest.approx(300)                              # mean 1.3 s - 1 s
+
+
+def test_extra_wait_needs_the_time_column():
+    s = S.score(tiny_table())
+    assert "extra_ms" not in s.columns and "checks_per_charge" in s.columns

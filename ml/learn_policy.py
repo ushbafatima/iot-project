@@ -30,10 +30,11 @@ import sys
 import numpy as np
 import pandas as pd
 
-import paths  # noqa: F401  (sets up access to laptop/)
+import paths  # (also sets up access to laptop/)
 from ladder import FIXED_T, FIXED_U
-import check_unsure
+import datasets
 import models
+import report
 import run_ladder as R
 import score_results as S
 
@@ -105,40 +106,6 @@ def beaten_by_fixed(c: pd.DataFrame) -> list:
     return out
 
 
-def main_graph(c, s, lam, path):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    fig, ax = plt.subplots(figsize=(8, 5))
-    fixed = fixed_part(c).sort_values("mJ_per_window")
-    learned = c[c["rule"].str.startswith("learned")].sort_values("mJ_per_window")
-    ax.plot(fixed["mJ_per_window"], fixed["macro_f1"], "o-", color="#e0a030", ms=4,
-            label="fixed rule (V4), t = u at every value")
-    ax.plot(learned["mJ_per_window"], learned["macro_f1"], "s-", color="#3b6ea5", ms=5,
-            label="learned t and u (V5), every lam")
-    for v, marker in (("V1", "v"), ("V2", "D"), ("V2MIC", "*"), ("V3", "^")):
-        if v in s.index:
-            ax.scatter(s.loc[v, "mJ_per_window"], s.loc[v, "macro_f1"], marker=marker, s=70,
-                       color="#555555", zorder=3)
-            ax.annotate(S.show(v), (s.loc[v, "mJ_per_window"], s.loc[v, "macro_f1"]),
-                        xytext=(6, -12), textcoords="offset points", fontsize=9)
-    for v, txt in (("V4", f"V4 (fixed {FIXED_T:.2f}/{FIXED_U:.2f})"), ("V5", f"V5 (lam {lam:.0f})")):
-        ax.scatter(s.loc[v, "mJ_per_window"], s.loc[v, "macro_f1"], s=160, facecolors="none",
-                   edgecolors="k", zorder=4)
-        ax.annotate(txt, (s.loc[v, "mJ_per_window"], s.loc[v, "macro_f1"]),
-                    xytext=(8, 6), textcoords="offset points", fontsize=9)
-    ax.set_xlabel("Energy per window (mJ, from the part specs)")
-    ax.set_ylabel("Macro F1 on recordings never seen")
-    ax.set_title("Learned vs fixed rules (better = up and left)")
-    ax.margins(x=0.08, y=0.08)
-    ax.grid(alpha=0.3)
-    ax.legend(loc="lower right", fontsize=9)
-    fig.tight_layout()
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-
-
 def run_once(df: pd.DataFrame, col: str, lam: float, seed: int = 0) -> dict:
     """One full Phase 4 run on one split. Returns the results table (V5 at lam), the
     scores, the per-group F1, the curves and the learned t and u."""
@@ -168,14 +135,14 @@ def export_for_device(df: pd.DataFrame, col: str, lam: float, out_dir, note: str
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lam", type=float, default=1500.0, help="cost of one mistake in mJ (must be in LAMS)")
-    check_unsure.add_dataset_args(ap)
+    datasets.add_args(ap)
     args = ap.parse_args()
     if args.lam not in LAMS:
         sys.exit(f"--lam must be one of {LAMS}")
-    ds = check_unsure.dataset_from_args(args)
+    ds = datasets.from_args(args)
 
     df = ds.load()
-    out_dir = check_unsure.out_dir(ds)
+    out_dir = paths.results_dir(ds.name)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, (col, judged) in ds.tests.items():
         print("=" * 78)
@@ -209,7 +176,8 @@ def main():
         if name == "main":
             c = run["curves"]
             c.to_csv(out_dir / "phase4_curves.csv", index=False)
-            main_graph(c, s, args.lam, out_dir / "phase4_main_graph.png")
+            report.main_graph(c, report.summarize(s.reset_index()), args.lam,
+                              out_dir / "phase4_main_graph.png")
             print("\nDoes any fixed setting beat V5? (at least as accurate AND at least as cheap)")
             for lam, f1, mj, ok in beaten_by_fixed(c):
                 print(f"  lam {lam:>6.0f}: F1 {f1:.3f} at {mj:5.1f} mJ -> "
