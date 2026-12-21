@@ -78,7 +78,7 @@ def score_story(df: pd.DataFrame, normal: int = 0) -> pd.DataFrame:
     runs = df["run"] if "run" in df.columns else pd.Series(0, index=df.index)
     out = []
     for v in [v for v in VERSIONS if v in set(df["version"])]:
-        delays, missed, parts, false_alarms, wrong, seconds, normal_s = [], 0, 0, 0, 0, 0.0, 0.0
+        delays, missed, parts, false_alarms, wrong, seconds, normal_n = [], 0, 0, 0, 0, 0.0, 0
         for _, d in df[df["version"] == v].groupby(runs[df["version"] == v]):
             d = d.sort_values("id").reset_index(drop=True)
             t_end = d["ms"].cumsum() / 1000                       # s from the start to each window's end
@@ -95,11 +95,11 @@ def score_story(df: pd.DataFrame, normal: int = 0) -> pd.DataFrame:
             false_alarms += int(((alerts["truth"] == normal) & (alerts["alert"] != normal)).sum())
             wrong += int(((alerts["truth"] != normal) & (alerts["alert"] != alerts["truth"])).sum())
             seconds += d["ms"].sum() / 1000
-            normal_s += d.loc[d["truth"] == normal, "ms"].sum() / 1000
+            normal_n += int((d["truth"] == normal).sum())
         out.append({"version": f"V{v}", "parts": parts, "detected": parts - missed, "missed": missed,
                     "detect_s_mean": float(pd.Series(delays).mean()) if delays else float("nan"),
                     "detect_s_max": float(max(delays)) if delays else float("nan"),
-                    "false_alarms": false_alarms, "normal_minutes": normal_s / 60,
+                    "false_alarms": false_alarms, "normal_windows": normal_n,
                     "wrong_alerts": wrong, "minutes": seconds / 60})
     return pd.DataFrame(out).set_index("version")
 

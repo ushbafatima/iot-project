@@ -130,4 +130,4 @@ def test_fault_story_scoring_matches_hand_calculation():
     assert s["parts"] == 3 and s["detected"] == 2 and s["missed"] == 1       # the last normal part: no alert
     assert s["detect_s_mean"] == pytest.approx(3.0)                         # both found on their 3rd window
     assert s["false_alarms"] == 1 and s["wrong_alerts"] == 0
-    assert s["normal_minutes"] == pytest.approx(7 / 60) and s["minutes"] == pytest.approx(12 / 60)
+    assert s["normal_windows"] == 7 and s["minutes"] == pytest.approx(12 / 60)

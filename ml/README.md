@@ -19,13 +19,15 @@ It also writes the **device files** (tree 1, tree 2 and the learned t and u, tra
 ## The full-system simulation
 
 ```powershell
-python ml/run_sim.py                    # laptop online, then offline (about 35 minutes)
-python ml/run_sim.py --runs online      # online only (about 5 minutes)
+python ml/run_sim.py                          # all 3 runs (about 45 minutes, mostly "offline")
+python ml/run_sim.py --runs online story      # skip the slow offline run (about 10 minutes)
+python ml/run_sim.py --report-only            # rebuild SIMULATION.md from the saved results
 ```
 
 Danish's virtual ESP32 (`laptop/sim_device.py --replay`) plays real MaFaulDa windows the models never saw, over real MQTT, to the real laptop side (`laptop/fog_server.py`). It needs Mosquitto running. It writes `results/mafaulda/SIMULATION.md`:
 - **online:** the whole system works, and matches `ml/` on the same windows
 - **offline:** the laptop is gone, so what does each version do without it?
+- **story:** a fault story (normal → imbalance → normal → misalignment → normal) on each of the 5 test groups: time to detect each fault, missed faults and false alarms, with the board's own alert rule
 
 It checks itself: if an offload gets an answer during the offline run, another fog server is running, and it stops with an error. It's a check of the **system**, not a new accuracy result: the numbers to quote stay in `RESULTS.md`.
 

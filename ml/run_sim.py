@@ -216,17 +216,17 @@ def write_report(cmd: str, minutes: float, args) -> Path:
     if story is not None:
         sc_file = OUT / "simulation_story_scenario.txt"
         sc = sc_file.read_text(encoding="utf-8").strip() if sc_file.exists() else "?"
-        normal_min = story["normal_minutes"].iloc[0]
+        normal_n = int(story["normal_windows"].iloc[0])
         rows = [[v, f"{int(r.detected)} of {int(r.parts)}", f"{r.detect_s_mean:.1f}", f"{r.detect_s_max:.1f}",
                  str(int(r.false_alarms)), str(int(r.wrong_alerts))] for v, r in story.iterrows()]
         lines += ["## Fault story: time to detect and false alarms", "",
                   f"Every test group plays the story `{sc}` (windows of about 1 s), with models that never saw "
-                  f"that group: {len(GROUPS)} stories per version, {normal_min:.1f} minutes of healthy running in "
-                  "all. Alerts use the device's own rule (3 windows in a row must agree), so the fastest possible "
+                  f"that group: {len(GROUPS)} stories per version, {normal_n} healthy windows (about "
+                  f"{normal_n / 60:.0f} minutes of healthy running) in all, the same windows for every version. Alerts use the device's own rule (3 windows in a row must agree), so the fastest possible "
                   "detection is about 3 s. The first part of each story counts the start-up: the device starts "
                   "knowing nothing.", "",
                   md(["Version", "Faults detected", "Mean time to detect (s)", "Slowest (s)",
-                      f"False alarms (in {normal_min:.1f} min healthy)", "Wrong fault named"], rows), "",
+                      f"False alarms (in {normal_n} healthy windows)", "Wrong fault named"], rows), "",
                   "- **False alarm:** an alert naming a fault while the fan is really normal.",
                   "- **Wrong fault named:** an alert naming the wrong fault while the fan really has one.",
                   "- Only a few minutes of healthy running exist (normal is the rarest class), so the false "
