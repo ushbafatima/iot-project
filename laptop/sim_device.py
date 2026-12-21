@@ -23,14 +23,14 @@ Interactive (real time, for the dashboard and demos):
   python sim_device.py
   then type 0..4 to change the fault on the simulated fan, v1..v5, t0.80, u0.80, s10 (summary every 10), q to quit
 
-Experiment (fast, all 5 versions on every fault, for evaluate.py):
+Experiment (fast, all 5 versions on every fault, scored by ml/score_sim.py):
   python sim_device.py --experiment
 
 Replay mode (real recorded windows instead of simulated ones, e.g. MaFaulDa):
   python train.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda
   python fog_server.py --models models/mafaulda --logs logs/replay
   python sim_device.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda --experiment
-  python evaluate.py --logs logs/replay
+  python ../ml/score_sim.py logs/replay
   It plays only --test-group (4), the windows the models never saw. The experiment plays each of
   them once per version, grouped by fault, so every version sees exactly the same windows.
   The label names come from the models folder (labels.json), so 2 is "misalignment" here.
@@ -158,7 +158,7 @@ def next_window(truth):
 
 
 os.makedirs(args.logs, exist_ok=True)
-with open(os.path.join(args.logs, "labels.json"), "w") as fh:    # evaluate.py reads the names from here
+with open(os.path.join(args.logs, "labels.json"), "w") as fh:    # ml/score_sim.py reads the names from here
     json.dump(NAMES, fh)
 if FAST:                                                  # a fresh per window log for every experiment
     for old in glob.glob(os.path.join(args.logs, "device_v*.csv")):
@@ -416,7 +416,7 @@ elif args.experiment:
               f"laptop {steps.count(3) / n:.0%}, {energy / n:.0f} mJ per window, "
               f"{100 * msgs / n:.0f} radio messages per 100 windows")
         time.sleep(0.3)
-    print(f"\nDone. Now run:  python evaluate.py --logs {args.logs}")
+    print(f"\nDone. Now run:  python ../ml/score_sim.py {args.logs}")
 else:
     print(f"Virtual S3 running{' (replay)' if args.replay else ''}. Fault: {NAMES[state['fault']]}. "
           f"Type 0-{len(NAMES) - 1} to change the fault, v1-v5, t0.80, u0.80, s10, q to quit.\n")

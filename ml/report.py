@@ -236,8 +236,9 @@ def study_section(res_dir):
         c = c[c["setup"].isin(["today", "before", "none+boost"])]
         rows = [[name(r.setup).replace("**", ""), r.step, r.numbers, r.trees, r.nodes, f"{r.bytes:,}", r.comparisons]
                 for r in c.itertuples()]
-        lines += ["**Size on the chip** (trained on all the data; about 12 bytes per node in flash; the "
-                  "ESP32-S3 here has 16 MB of flash, and a few hundred comparisons take microseconds):", "",
+        lines += ["**Size on the chip** (trained on all the data; 10 bytes per node in flash, as "
+                  "`laptop/device_export.py` stores them. A real ESP32-S3 compile with both boosted models: "
+                  "79% of the 1.25 MB app space, up from 77%. A few hundred comparisons take microseconds):", "",
                   md_table(["Chip setup", "Step", "Numbers in", "Trees", "Nodes", "Bytes", "Comparisons per answer"],
                            rows), ""]
     lines += ["**The speed estimate** (only for the speed numbers): checked against MaFaulDa's speed sensor, "
@@ -353,7 +354,7 @@ def write_report(ds, cmd, report, data_lines, p2_checks, summary, rep, lam, devi
               "## Device files",
               "",
               f"Tree 1, tree 2 and t = {device[0]:.2f}, u = {device[1]:.2f}, learned on all the data and "
-              "written by Danish's `laptop/device_export.py` into "
+              "written by `laptop/device_export.py` into "
               f"`{device[2]}` (not in git: run this command to make them)."]
     for name, s in others.items():
         lines += ["", f"## {name.capitalize()} test (run once, reported, not judged)", "",

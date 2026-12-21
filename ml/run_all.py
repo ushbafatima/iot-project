@@ -18,7 +18,7 @@ What it does:
   4. Writes   results/<dataset>/RESULTS.md  with every table, check and graph (kept in git,
               so the group can read the results without the data)
   5. Exports  the device files (tree 1, tree 2, learned t and u) trained on ALL the data, with
-              Danish's laptop/device_export.py, into ml/esp32_export/<dataset>/ (not in git;
+              laptop/device_export.py, into ml/esp32_export/<dataset>/ (not in git;
               firmware/ is never touched)
 
 What changes between repeats:

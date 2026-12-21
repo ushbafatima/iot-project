@@ -259,7 +259,7 @@ def main():
             raise SystemExit(f"No {args.npz}. Run ml/prepare_mafaulda.py first.")
         if not broker_up(args.host):
             raise SystemExit(f"No MQTT broker on {args.host}:1883. Start Mosquitto first "
-                             '(for example: & "C:\\Program Files\\mosquitto\\mosquitto.exe" -c laptop/mosquitto.conf).')
+                             '(for example: & "C:\\Program Files\\mosquitto\\mosquitto.exe" -c dashboard/mosquitto.conf).')
         for name in [r for r in RUNS if r in args.runs]:
             if name == "story":
                 run_story(args)

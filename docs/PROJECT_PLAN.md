@@ -169,9 +169,9 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 | `laptop/sim_signals.py`, `sim_features.py`, `generate_data.py`, `sim_device.py` | Simulated fans, for testing the code without hardware. **Not** used for the report results |
 | `laptop/record.py` | Records fan data in Phase 5b |
 | `laptop/fog_server.py` | Answers the device in Phase 5d |
-| `laptop/evaluate.py` | Compares the live runs in Phase 5d |
+| `ml/check_hardware.py` | Compares the live runs in Phase 5d with the software's prediction |
 | `laptop/fake_s3.py` | Pretends to be the device (alerts, summaries, offloads) |
-| `laptop/dashboard.py` | Live dashboard built from alerts, summaries and offloads (Ushba, see `README_USHBA.md`) |
+| `dashboard/` | Live web dashboard built from alerts, summaries and offloads (Ushba) |
 | `ml/` | Public dataset download and preparation, and the evaluation on unseen data (Ushba) |
 
 ### Hardware setup rules for energy measurements

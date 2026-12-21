@@ -1,6 +1,6 @@
 # Software proof on MaFaulDa: results
 
-Made by `python ml/run_all.py` on 2026-12-22 (24 min). Don't edit by hand: run it again instead.
+Made by `python ml/run_all.py` on 2026-12-22 (21 min). Don't edit by hand: run it again instead.
 
 - **Main test:** groups cover the whole speed range, recordings never seen. Train on all test groups but one, test on that one, every group once. Repeated **10 times** with different splits and model randomness. Numbers are **mean ± standard deviation** over the repeats.
 - **Energy:** estimated from the part specs (`laptop/energy_model.py`), not measured.
@@ -112,14 +112,14 @@ Before this study the chip used two single decision trees (depth 4 and 5): on it
 | single trees + speed numbers | 0.925 | 0.716 | 9.8 | 1.57 | 0.690 | 333 |
 | speed numbers, tree depth 8/9 | 0.896 | 0.789 | 2.7 | 2.66 | 0.668 | 338 |
 
-**Size on the chip** (trained on all the data; about 12 bytes per node in flash; the ESP32-S3 here has 16 MB of flash, and a few hundred comparisons take microseconds):
+**Size on the chip** (trained on all the data; 10 bytes per node in flash, as `laptop/device_export.py` stores them. A real ESP32-S3 compile with both boosted models: 79% of the 1.25 MB app space, up from 77%. A few hundred comparisons take microseconds):
 
 | Chip setup | Step | Numbers in | Trees | Nodes | Bytes | Comparisons per answer |
 |---|---|---|---|---|---|---|
-| single trees (before) | tree 1 | 12 | 1 | 21 | 252 | 4 |
-| single trees (before) | tree 2 | 16 | 1 | 31 | 372 | 5 |
-| boosted trees (chosen) | tree 1 | 12 | 90 | 1268 | 15,216 | 270 |
-| boosted trees (chosen) | tree 2 | 16 | 90 | 1308 | 15,696 | 270 |
+| single trees (before) | tree 1 | 12 | 1 | 21 | 210 | 4 |
+| single trees (before) | tree 2 | 16 | 1 | 31 | 310 | 5 |
+| boosted trees (chosen) | tree 1 | 12 | 90 | 1268 | 12,680 | 270 |
+| boosted trees (chosen) | tree 2 | 16 | 90 | 1308 | 13,080 | 270 |
 
 **The speed estimate** (only for the speed numbers): checked against MaFaulDa's speed sensor, which is never an input. Within 1 Hz for 60% of windows, within 2 Hz for 98%; it never took 2x for the speed (0%). One second of data gives 1 Hz steps, which limits it.
 
@@ -145,7 +145,7 @@ Before this study the chip used two single decision trees (depth 4 and 5): on it
 
 ## Device files
 
-Tree 1, tree 2 and t = 0.94, u = 0.77, learned on all the data and written by Danish's `laptop/device_export.py` into `ml/esp32_export/mafaulda/` (not in git: run this command to make them).
+Tree 1, tree 2 and t = 0.94, u = 0.77, learned on all the data and written by `laptop/device_export.py` into `ml/esp32_export/mafaulda/` (not in git: run this command to make them).
 
 ## Hard test (run once, reported, not judged)
 

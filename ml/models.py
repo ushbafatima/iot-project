@@ -1,67 +1,36 @@
-"""The models of the ladder, in one place.
+"""The models of the ladder, for ml/: the settings themselves live in laptop/model_settings.py,
+which laptop/train.py uses too, so both always train the same models.
 
-class_weight="balanced" everywhere, so a small class (like MaFaulDa's "normal") is not
-ignored (agreed change, see docs/PROJECT_PLAN.md).
+  tree1  chip, step 1: vibration only (12 numbers), boosted trees
+  tree2  chip, step 2: vibration + mic (16 numbers), boosted trees
+  rf16   laptop, for the full ladder (16 numbers), random forest
+  rf12   laptop, for V2 and V3 (12 numbers, no mic), random forest
 
-  tree1  edge, step 1: vibration only (12 numbers)
-  tree2  edge, step 2: vibration + mic (16 numbers)
-  rf16   laptop, for the full ladder (16 numbers)
-  rf12   laptop, for V2 and V3 (12 numbers, no mic)
-
-The chip's two models are small BOOSTED TREES (30 rounds of depth-3 trees, about 15 KB
-each in flash, microseconds per decision; written for the firmware by ml/export_boost.py).
-They replaced single decision trees (depth 4 and 5, the same as laptop/train.py) after the
-model study (ml/model_study.py, results/mafaulda/RESULTS.md "Model study"): same Wi-Fi
-rules, the chip is right far more often, so V5 asks the laptop much less. The single
-trees stay here (single_tree1, single_tree2) for that comparison.
-
-A Setup changes which numbers and which models the ladder uses (ml/model_study.py).
-The default Setup() is exactly the list above.
+Only for the model study (ml/model_study.py): the single decision trees the chip used before
+(single_tree1, single_tree2), and a Setup, which changes which numbers and which models the
+ladder uses. The default Setup() is exactly the list above.
 """
 from dataclasses import dataclass
 from typing import Callable
 
 from paths import ROOT  # noqa: F401  (sets up access to laptop/)
 
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.tree import DecisionTreeClassifier
 
 from common import ACC_FEATURES, FEATURES
-
-CLASS_WEIGHT = "balanced"
-
-
-def boosted(seed: int = 0) -> HistGradientBoostingClassifier:
-    """The chip's model: 30 rounds of depth-3 trees (one tree per class per round).
-    Settings fixed before the model study ran; never tuned on test results."""
-    return HistGradientBoostingClassifier(max_iter=30, max_depth=3, learning_rate=0.2,
-                                          class_weight=CLASS_WEIGHT, random_state=seed)
-
-
-def tree1(seed: int = 0) -> HistGradientBoostingClassifier:
-    """Chip, step 1 (vibration only)."""
-    return boosted(seed)
-
-
-def tree2(seed: int = 0) -> HistGradientBoostingClassifier:
-    """Chip, step 2 (vibration + sound)."""
-    return boosted(seed)
+from model_settings import CLASS_WEIGHT, boosted, forest, tree1, tree2  # noqa: F401  (used through models.*)
 
 
 def single_tree1(seed: int = 0) -> DecisionTreeClassifier:
-    """Before the model study: one decision tree (laptop/train.py's settings)."""
+    """Before the model study: one decision tree, depth 4."""
     return DecisionTreeClassifier(max_depth=4, min_samples_leaf=8, class_weight=CLASS_WEIGHT,
                                   random_state=seed)
 
 
 def single_tree2(seed: int = 0) -> DecisionTreeClassifier:
+    """Before the model study: one decision tree, depth 5."""
     return DecisionTreeClassifier(max_depth=5, min_samples_leaf=8, class_weight=CLASS_WEIGHT,
                                   random_state=seed)
-
-
-def forest(seed: int = 0) -> RandomForestClassifier:
-    return RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight=CLASS_WEIGHT,
-                                  random_state=seed, n_jobs=-1)
 
 
 @dataclass(frozen=True)

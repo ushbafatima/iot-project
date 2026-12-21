@@ -20,7 +20,7 @@ The board talks over Wi-Fi only when it has to, because every message costs batt
 
 ## Run it (demo day)
 
-The board reaches Mosquitto on port 1883 over the hotspot (`MQTT_HOST` in `fan_config.h` must be this laptop's IP). The browser needs a WebSocket port on the **same** Mosquitto, so start Mosquitto with `dashboard/mosquitto.conf` (port 1883 for the board, as in `laptop/mosquitto.conf`, plus 9001 for the page).
+The board reaches Mosquitto on port 1883 over the hotspot (`MQTT_HOST` in `fan_config.h` must be this laptop's IP). The browser needs a WebSocket port on the **same** Mosquitto, so start Mosquitto with `dashboard/mosquitto.conf` (port 1883 for the board, plus 9001 for the page). It's the project's one Mosquitto config.
 
 1. Stop any Mosquitto that is already running (it holds port 1883). If it was installed as a Windows service, in an admin PowerShell: `net stop mosquitto`.
 2. From the project folder:

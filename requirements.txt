@@ -1,7 +1,12 @@
+# Everything the project's Python code uses (laptop/ and ml/). Install once, from the project folder:
+#   pip install -r requirements.txt
 numpy
 pandas
 scipy
-scikit-learn
+scikit-learn==1.9.0   # pinned: the .joblib models only load safely in the version that saved them
+joblib
 matplotlib
-paho-mqtt
-emlearn
+paho-mqtt>=2.0
+pyserial          # laptop/record.py: reads the board over USB
+kaggle            # ml/download_mafaulda.py only: needs a Kaggle API key
+pytest            # ml/tests

@@ -124,8 +124,8 @@ def run_one(task):
 
 # ---------- size of a chip model
 def chip_size(clf) -> dict:
-    """Nodes, bytes (about 12 per node: feature, threshold, two children, as the exported
-    C arrays store them) and the most comparisons one decision can take."""
+    """Nodes, bytes (10 per node: feature, threshold, two children, as laptop/device_export.py
+    stores them in flash) and the most comparisons one decision can take."""
     if hasattr(clf, "tree_"):
         trees = [clf.tree_]
     elif hasattr(clf, "estimators_"):
@@ -138,7 +138,7 @@ def chip_size(clf) -> dict:
     else:
         nodes = sum(len(p.nodes) for p in trees)
         depth = sum(int(p.nodes["depth"].max()) for p in trees)
-    return {"trees": len(trees), "nodes": nodes, "bytes": 12 * nodes, "comparisons": depth}
+    return {"trees": len(trees), "nodes": nodes, "bytes": 10 * nodes, "comparisons": depth}
 
 
 def chip_table(setups) -> pd.DataFrame:
