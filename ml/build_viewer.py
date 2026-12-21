@@ -179,7 +179,7 @@ def main():
     for g in range(5):
         folder = LOGS / "fault_story" / f"test_group{g}"
         if folder.exists():
-            scenarios.append(scenario(W, f"story{g}", f"Fault story, test group {g}", folder, g, story_plan, True))
+            scenarios.append(scenario(W, f"story{g}", f"Faults appear, test {g + 1} of 5", folder, g, story_plan, True))
     for name, online in (("online", True), ("offline", False)):
         folder = LOGS / f"laptop_{name}"
         if folder.exists():

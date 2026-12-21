@@ -42,7 +42,7 @@ Writes `results/mafaulda/simulation_viewer.html`: one page that opens in any bro
 - **A sentence for every second**, in plain words: what the fan really has, what the chip guessed and how sure it was, whether it listened or asked the laptop, right or wrong, and the battery it used.
 - **The system diagram:** the virtual fan (the real recording, its fault and shaft speed), the two sensors, the chip's two steps with their "sure enough" lines, the Wi-Fi messages to the laptop and the alerts to the dashboard.
 - **What the sensors recorded, the 16 numbers, the Wi-Fi messages** (the real MQTT messages) and the battery used that second.
-- **Five ways to decide on the same recording:** a timeline of every second for V1–V5, with a live scoreboard and, at the end of a fan story, how fast each one noticed the faults.
+- **Five ways to decide on the same recording:** a timeline of every second for V1–V5, with a live scoreboard and, at the end of a "faults appear" run, how fast each one noticed the faults.
 - The report numbers stay in `RESULTS.md` and `SIMULATION.md`; this page is the simulation itself.
 - A link can open a given moment, for a presentation: `simulation_viewer.html#run=story0&v=V5&w=16` (`run` is `story0`–`story4`, `online` or `offline`; `w` counts from 1).
 - It checks itself: every log row is matched to the window it played, and tree 1's confidence and the laptop's answer are recomputed and compared with the logs. If anything disagrees, it stops.

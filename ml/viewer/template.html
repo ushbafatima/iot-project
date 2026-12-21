@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Learn to Offload simulation</title>
+<title>Learn to Offload: Simulation</title>
 <meta name="claude:search" content="A black and white simulation screen for a fan health monitor: a real fan recording plays into a simulated chip that checks the vibration, listens only when unsure and asks a laptop over Wi-Fi only when still unsure. You play, pause and scrub through seconds and switch between five versions, watching the decision, messages and battery use. It looks like a clean technical schematic above a timeline and a scoreboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -28,7 +28,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visib
 .hud input{flex:1 1 240px;accent-color:var(--ink);min-height:28px}
 .hud b{font-weight:600;font-variant-numeric:tabular-nums}
 .hud span.l{color:var(--ink2)}
-#hW,#hE,#hL{display:inline-block}#hW{min-width:4.8em}#hE{min-width:3.8em}#hL{min-width:1.8em}#hV{flex:0 0 250px;white-space:nowrap}
+#hW,#hE,#hL{display:inline-block}#hW{min-width:4.8em}#hE{min-width:3.8em}#hL{min-width:1.8em}#hV{flex:0 0 250px;white-space:nowrap}#sc{width:290px}
 .flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--line)}
 .flow div{padding:12px 14px 12px 0;border-right:1px solid var(--line);margin-right:14px}
 .flow div:last-child{border-right:0}
@@ -99,7 +99,7 @@ tr.me td{font-weight:700}
 <div class="wrap">
 <header>
   <div class="bar">
-    <h1>Learn to Offload — simulation</h1>
+    <h1>Learn to Offload: Simulation</h1>
     <span class="grow"></span>
     <select id="sc" aria-label="Recording"></select>
     <div class="seg" id="vers" role="group" aria-label="Version"></div>
@@ -113,7 +113,7 @@ tr.me td{font-weight:700}
       <option value="30">30×</option>
     </select>
   </div>
-  <p class="sub">A real fan recording plays into the chip on the fan. Each second it checks the vibration, listens only if unsure, and asks the laptop only if still unsure.</p>
+  <p class="sub">A real fan recording plays into the chip on the fan. Each second it checks the vibration, listens only if unsure, and asks the laptop only if still unsure.<br><span id="scD"></span></p>
   <div class="hud">
     <input type="range" id="pos" min="0" max="1" value="0" aria-label="Second">
     <span><span class="l">second</span> <b id="hW">–</b></span>
@@ -247,7 +247,7 @@ tr.me td{font-weight:700}
   <section>
     <h2>Scoreboard so far</h2>
     <div class="scroll"><table id="cnt"></table></div>
-    <div id="final"><h2>Fan story: faults noticed</h2><div class="scroll"><table id="storyT"></table></div></div>
+    <div id="final"><h2>Faults noticed in this run</h2><div class="scroll"><table id="storyT"></table></div></div>
   </section>
 </div>
 </div>
@@ -288,7 +288,16 @@ function win(i, v = S.v) {
 }
 
 // ---------- controls ----------
-$('sc').innerHTML = D.scenarios.map((c, k) => `<option value="${k}">${esc(c.key.startsWith('story') ? `Fan story ${c.group + 1}` : (c.online ? 'Laptop on' : 'Laptop off'))}</option>`).join('');
+const isStory = c => c.key.startsWith('story');
+const runName = c => isStory(c) ? `Faults appear: test ${c.group + 1} of 5` : (c.online ? 'All recordings, laptop on' : 'All recordings, laptop off');
+const runDesc = c => isStory(c)
+  ? `What you see: the fan runs normal, gets an imbalance, recovers, then gets a misalignment. Real recordings the models never saw (test ${c.group + 1} of 5; each test uses a different set).`
+  : (c.online ? 'What you see: every test recording, one fault type after another, with the laptop answering when asked.'
+              : 'What you see: the same recordings, but the laptop is switched off, so the chip must decide alone.');
+const opt = (c, k) => `<option value="${k}">${esc(runName(c))}</option>`;
+$('sc').innerHTML =
+  `<optgroup label="A fan that develops faults">${D.scenarios.map((c, k) => isStory(c) ? opt(c, k) : '').join('')}</optgroup>` +
+  `<optgroup label="Every test recording">${D.scenarios.map((c, k) => isStory(c) ? '' : opt(c, k)).join('')}</optgroup>`;
 $('vers').innerHTML = VS.map(v => `<button type="button" id="vb${v}" data-v="${v}" aria-pressed="${v === S.v}" title="${esc(VDESC[v])}">${v}</button>`).join('');
 const pickV = v => { S.v = v; VS.forEach(u => $('vb' + u).setAttribute('aria-pressed', u === S.v)); };
 $('vers').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pickV(b.dataset.v); show(true); });
@@ -583,6 +592,7 @@ function drawHud() {
   $('hW').textContent = `${S.i + 1} of ${N()}`;
   $('hE').textContent = `${(mJ / 1000).toFixed(1)} J`;
   $('hL').textContent = c.online ? 'on' : 'off';
+  $('scD').textContent = runDesc(c);
   $('hV').innerHTML = `<b>${S.v}</b> <span class="l">${esc(VDESC[S.v])}</span>`;
 }
 
