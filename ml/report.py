@@ -14,6 +14,7 @@ import pandas as pd
 
 from ladder import FIXED_T, FIXED_U
 import alert_score as A
+from paths import results_dir
 import score_results as S
 
 METRICS = ["macro_f1", "accuracy", "mJ_per_window", "pct_vibration", "pct_mic", "pct_laptop", "msgs_per_100",
@@ -168,6 +169,96 @@ def alert_section(rep, order, agree):
             ""]
 
 
+STUDY_NAMES = {"today": "single trees (before)", "before": "single trees (before)",
+               "speed+tree": "single trees + speed numbers", "none+boost": "**boosted trees (chosen)**",
+               "speed+boost": "boosted trees + speed numbers", "speed+tree_d6": "speed numbers, tree depth 6/7",
+               "speed+tree_d8": "speed numbers, tree depth 8/9", "speed+forest5": "speed numbers, forest of 5 trees"}
+
+
+def study_section(res_dir):
+    """Report lines: the model study (ml/model_study.py), from its saved results. Empty if
+    the study hasn't been run (e.g. on the fan data)."""
+    final, screen = res_dir / "study_final_summary.csv", res_dir / "study_b_summary.csv"
+    if not final.exists():
+        return []
+    f = pd.read_csv(final, index_col=0)
+    name = lambda k: STUDY_NAMES.get(k, k)                                        # noqa: E731
+    order = [k for k in ("today", "before", "speed+tree", "none+boost", "speed+boost") if k in f.index]
+    rows = [[name(k), f"{f.loc[k, 'V5_f1']:.3f} ± {f.loc[k, 'V5_f1_sd']:.3f}", f"{f.loc[k, 'V5_normal_f1']:.3f}",
+             f"{f.loc[k, 'V1_f1']:.3f}", f"{f.loc[k, 'V5_pct_laptop']:.1f}", f"{f.loc[k, 'V5_mJ']:.0f}",
+             f"{f.loc[k, 'V5_false_alarms']:.2f}", f"{f.loc[k, 'V5_hard_f1']:.3f}", f"{f.loc[k, 'inner_cost']:.0f}"]
+            for k in order]
+    lines = ["## Model study: which model on the chip, and which numbers", "",
+             "Before this study the chip used two single decision trees (depth 4 and 5): on its own "
+             "(V1) it was right only about 72% of the time, and \"normal\" was the weakest class. The study "
+             "tried two ways to make the **chip** better, so the laptop is needed less: speed-aware "
+             "numbers (the running speed, estimated from the vibration, and the strength at 1x and 2x "
+             "that speed, from one FFT: `ml/speed_features.py`) and other chip models.",
+             "",
+             "- **How a winner is picked:** by the project's own cost (energy + lam x mistakes) reached on "
+             "the **training groups only**, never by test scores. Rules fixed in advance: keep a change only "
+             "if V5 F1 goes up by at least 0.01, the laptop is not asked more, false alarms don't go up, "
+             "the hard test doesn't get worse, and it fits the chip.",
+             "- **Model settings** (30 rounds of depth-3 boosted trees) were fixed before the first run and "
+             "never tuned.",
+             "",
+             "**Final check (10 repeats, main test; hard test once):**",
+             "",
+             md_table(["Chip setup", "V5 F1", "V5 F1 normal", "Chip alone (V1) F1", "% asked the laptop",
+                       "mJ per window", "False alarms (per 100 healthy s)", "Hard test F1",
+                       "Training-only cost"], rows),
+             "",
+             "- **The boosted trees do almost all of the work.** The speed numbers on their own change little; "
+             "on top of the boosted trees they add a little on the chip alone (V1) and ask the laptop a "
+             "little less, but raise false alarms slightly and lower the hard test slightly.",
+             "- **The rule's pick and ours differ, and why.** The lowest training-only cost is boosted trees + "
+             "speed numbers, by a hair (see the table). We chose **boosted trees without the speed numbers**: "
+             "the results are a tie, and the speed numbers would need an FFT and 5 new numbers in the "
+             "firmware, a new recording format for our fan and new recordings. That is a reason about the "
+             "chip and the system, not about test scores; both rows are shown so the reader can judge.",
+             "- **What it means for the project.** The learned rules (V5) now ask the laptop for under 1% "
+             "of windows instead of about 16%, at higher accuracy. The method adapts to how good the chip "
+             "is: with a weak chip it offloads more, with a strong one it offloads almost nothing. On our "
+             "own fan, with different faults, the laptop may be needed more (Phase 5c).",
+             ""]
+    if screen.exists():
+        s = pd.read_csv(screen, index_col=0)
+        keep = [k for k in s.index if k not in ("today", "before")]
+        rows = [[name(k).replace("**", "").replace(" (chosen)", ""), f"{s.loc[k, 'V5_f1']:.3f}", f"{s.loc[k, 'V1_f1']:.3f}", f"{s.loc[k, 'V5_pct_laptop']:.1f}",
+                 f"{s.loc[k, 'V5_false_alarms']:.2f}", f"{s.loc[k, 'V5_hard_f1']:.3f}",
+                 f"{s.loc[k, 'inner_cost']:.0f}"] for k in keep]
+        lines += ["**Every chip model tried** (on the speed numbers, 3 repeats, sorted by training-only cost):", "",
+                  md_table(["Chip model", "V5 F1", "Chip alone (V1) F1", "% asked the laptop",
+                            "False alarms", "Hard test F1", "Training-only cost"], rows), ""]
+    chip = res_dir / "study_final_chip.csv"
+    if chip.exists():
+        c = pd.read_csv(chip)
+        c = c[c["setup"].isin(["today", "before", "none+boost"])]
+        rows = [[name(r.setup).replace("**", ""), r.step, r.numbers, r.trees, r.nodes, f"{r.bytes:,}", r.comparisons]
+                for r in c.itertuples()]
+        lines += ["**Size on the chip** (trained on all the data; about 12 bytes per node in flash; the "
+                  "ESP32-S3 here has 16 MB of flash, and a few hundred comparisons take microseconds):", "",
+                  md_table(["Chip setup", "Step", "Numbers in", "Trees", "Nodes", "Bytes", "Comparisons per answer"],
+                           rows), ""]
+    lines += ["**The speed estimate** (only for the speed numbers): checked against MaFaulDa's speed sensor, "
+              "which is never an input. " + speed_check_text(), ""]
+    return lines
+
+
+def speed_check_text():
+    try:
+        import speed_features as F
+        from paths import DATA_DIR
+        feats = pd.read_csv(DATA_DIR / "features" / "mafaulda_speed.csv")
+        index = pd.read_csv(DATA_DIR / "windows" / "mafaulda_index.csv")
+        c1, c2 = F.check_speed(feats, index, 1.0), F.check_speed(feats, index, 2.0)
+        return (f"Within 1 Hz for {100 * c1['within_tol']:.0f}% of windows, within 2 Hz for "
+                f"{100 * c2['within_tol']:.0f}%; it never took 2x for the speed ({100 * c2['double']:.0f}%). "
+                "One second of data gives 1 Hz steps, which limits it.")
+    except FileNotFoundError:
+        return "(not computed: run ml/model_study.py)"
+
+
 def md_table(header, rows):
     out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
@@ -230,6 +321,7 @@ def write_report(ds, cmd, report, data_lines, p2_checks, summary, rep, lam, devi
     lines += battery_section(summary, order)
     if "alerts" in rep:
         lines += alert_section(rep, order, A.firmware_agree())
+    lines += study_section(results_dir(ds.name))
     lines += ["## Success checks (docs/PROJECT_PLAN.md section 5)", ""]
     rows = []
     for claim, d in checks.groupby("claim", sort=False):

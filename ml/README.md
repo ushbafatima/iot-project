@@ -14,7 +14,7 @@ python ml/run_all.py --repeats 2        # quicker
 
 It writes `results/<dataset>/RESULTS.md` with every table, check and graph, including F1 per fault, a confusion graph (V1 vs V5), the energy as checks per battery charge, and the alerts a person sees (the chip's 3-in-a-row rule). That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
 
-It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/esp32_export/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
+It also writes the **board and laptop files** (trained on all the data, with the learned t and u) into `ml/esp32_export/<dataset>/`: `model_step1.h`, `model_step2.h`, `thresholds.h` for the board (boosted trees written as plain C by `export_boost.py`, checked to give the same answers), and `tree1`, `tree2`, `rf12`, `rf16` `.joblib` with `thresholds.json` for `fog_server.py --models`. That folder isn't in git, and `firmware/` is never touched: copy the 3 `.h` files in when flashing (see [HANDOVER.md](HANDOVER.md)). Don't use `laptop/train.py` for the live test: it trains the old single trees.
 
 ## The full-system simulation
 
@@ -60,7 +60,7 @@ python ml/check_hardware.py --from-sim laptop/logs/simulation/laptop_online --da
 - Blocks it can't trust are left out, and the report says how many: blocks with no truth typed, and the first block after the truth changed (`fog_server.py` stamps the truth when a summary arrives, so that block still holds windows from before the switch).
 - Without the INA219, the energy shows as missing and the result is **NOT CHECKED**, never PASS.
 - Writes `results/<dataset>/HARDWARE.md`. A rehearsal writes to `data/results/<dataset>/hardware_rehearsal/` instead (not in git), so it's never mistaken for the real result.
-- The rehearsal turns the simulation's per window logs into board-style summaries (one fault at a time) and runs the same check. On the online run it gives exactly the simulation's own V5 numbers (F1 0.960, 291 mJ), so rebuilding the scores from the counts loses nothing.
+- The rehearsal turns the simulation's per window logs into board-style summaries (one fault at a time) and runs the same check. On the online run it gives exactly the simulation's own V5 numbers (F1 0.977, 246 mJ), so rebuilding the scores from the counts loses nothing.
 
 ## The versions
 
@@ -80,7 +80,7 @@ The route each window takes comes from Danish's `laptop/ladder.py` (`route`), th
 ## Tests
 
 ```powershell
-python -m pytest ml/tests -q            # about 15 seconds, needs no data
+python -m pytest ml/tests -q            # 61 tests, about 30 seconds, needs no data
 ```
 
 Run them after changing anything in `ml/`. They check the scoring against hand-worked numbers, that every version takes the same path as `ladder.route`, that the t and u search gives exactly what `train.py`'s search gives, the fair test groups, and reading fan recordings.
@@ -91,14 +91,18 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 |---|---|---|
 | `paths.py` | – | Project folders, and access to Danish's shared code in `laptop/` |
 | `datasets.py` | – | Everything dataset-specific: MaFaulDa and fan recordings, their labels and test groups, and the `--dataset` options every script shares |
-| `models.py` | – | The ladder's models (tree 1, tree 2, rf16, rf12) in one place |
+| `models.py` | – | The ladder's models in one place: tree 1 and tree 2 are boosted trees (90 small trees each, chosen by the model study), rf12 and rf16 random forests on the laptop |
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
 | `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and, for MaFaulDa, the hard test (reported). Saves `data/results/<dataset>/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
 | `run_ladder.py` | 3 | Trains the models per test group and runs V1–V4 on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and V4 with t = u from 0.30 to 1.00 (`phase3_threshold_sweep.csv`) |
-| `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Can also write the device files |
+| `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Also writes the board and laptop files |
 | `run_all.py` | 1–4, 5c | The one command: runs every phase with repeats, then hands the tables to `report.py` |
 | `alert_score.py` | 4 | What a person sees: scores the chip's own alert rule (3 answers in a row, read from `firmware/fan_monitor/fan_config.h`) on long streams of the test recordings: faults caught, seconds to the alert, wrong fault named, false alarms. Same models and answers, nothing retrained |
+| `model_study.py` | 4 | Which model on the chip, and which numbers: tries single trees, deeper trees, small forests and boosted trees, with and without speed numbers, picks by training-only cost and 4 rules fixed in advance. Writes `data/results/<dataset>/study_*.csv`; `report.py` adds the section to `RESULTS.md` |
+| `speed_features.py` | 4 | The speed numbers tested in the model study (fan speed from the vibration, and its 1x/2x/3x strength). Tested, not adopted |
+| `export_boost.py` | 4 | Writes boosted trees as plain C for the board (`model_step1.h`, `model_step2.h`) and checks the C gives the same answers as Python |
+| `replay_models.py` | – | Trains the models the simulation uses: the same models as `ml/`, without the test group |
 | `run_sim.py` | – | The full-system simulation in one command (see above): starts the laptop side, runs the virtual ESP32, writes `SIMULATION.md` |
 | `score_sim.py` | – | Scores the virtual ESP32's own logs; a window with no answer counts as wrong |
 | `build_viewer.py` | – | Builds `simulation_viewer.html` from the saved logs and results (page layout in `viewer/template.html`) |

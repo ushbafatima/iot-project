@@ -1,10 +1,10 @@
 # Full-system simulation on MaFaulDa: results
 
-Last made by `python ml/run_sim.py --report-only` on 2026-12-21 (0 min). Don't edit by hand: run it again instead.
+Last made by `python ml/run_sim.py --train` on 2026-12-22 (26 min). Don't edit by hand: run it again instead.
 
 **What runs.** The virtual ESP32 (`laptop/sim_device.py`, the same ladder, alerts and summaries as the firmware) replays **real MaFaulDa windows** and talks over **real MQTT** (Mosquitto) to the real laptop side (`laptop/fog_server.py`). Scores come from the device's own per window logs.
 
-- **Models:** `laptop/train.py --replay`, trained without the test group (t and u learned on one of the other groups). The windows played were never seen by the models.
+- **Models:** the project's own (`ml/models.py`: boosted trees on the chip, forests on the laptop), trained without the test group, with t and u learned only on the other groups (`ml/replay_models.py`). The windows played were never seen by the models.
 - **Energy:** the same estimates as the software proof (`laptop/energy_model.py`), plus alerts, summaries and a realistic random Wi-Fi delay. A failed offload costs the full 2 s the radio waits.
 - **What this is:** a check that the **system** works, not a new accuracy result. The accuracy numbers to quote are the software proof's (`RESULTS.md`, 10 repeats).
 
@@ -12,11 +12,11 @@ Last made by `python ml/run_sim.py --report-only` on 2026-12-21 (0 min). Don't e
 
 | Version | Macro F1 | mJ per window | ms per window | Radio messages per 100 windows |
 |---|---|---|---|---|
-| V1 | 0.778 | 229 | 1003 | 5.3 |
-| V2 | 0.871 | 393 | 1233 | 102.8 |
-| V3 | 0.804 | 256 | 1040 | 21.3 |
-| V4 | 0.840 | 249 | 1064 | 10.6 |
-| V5 | 0.960 | 291 | 1183 | 23.1 |
+| V1 | 0.843 | 227 | 1001 | 2.9 |
+| V2 | 0.872 | 398 | 1244 | 102.8 |
+| V3 | 0.879 | 258 | 1046 | 19.6 |
+| V4 | 0.961 | 240 | 1055 | 3.5 |
+| V5 | 0.977 | 246 | 1084 | 2.8 |
 
 Radio messages include alerts and summaries, so they're a little above the share of windows sent to the laptop.
 
@@ -24,13 +24,13 @@ Radio messages include alerts and summaries, so they're a little above the share
 
 | Version | F1, simulation | F1, ml/ | Asked the laptop, simulation | Asked the laptop, ml/ |
 |---|---|---|---|---|
-| V1 | 0.778 | 0.749 | 0% | 0% |
-| V2 | 0.871 | 0.872 | 100% | 100% |
-| V3 | 0.804 | 0.882 | 16% | 28% |
-| V4 | 0.840 | 0.935 | 6% | 2% |
-| V5 | 0.960 | 0.964 | 20% | 23% |
+| V1 | 0.843 | 0.843 | 0% | 0% |
+| V2 | 0.872 | 0.872 | 100% | 100% |
+| V3 | 0.879 | 0.879 | 17% | 17% |
+| V4 | 0.961 | 0.961 | 1% | 1% |
+| V5 | 0.977 | 0.977 | 0% | 0% |
 
-The two use different model sets (`train.py` trains its trees on fewer groups), so small differences are expected. A fixed rule (V3, V4) can move a lot when the trees change; V5 learns t and u for whatever trees it has.
+Both use the same models and the same learned t and u, so differences come only from the system: the real MQTT round trips, the alert and summary messages, and the device's own float32 arithmetic.
 
 ## Laptop offline: what each version does without it
 
@@ -38,11 +38,11 @@ Wi-Fi and MQTT still work, but nobody answers. Each offload waits the full 2 s (
 
 | Version | F1 online | F1 offline | No answer at all | Offloads that failed | mJ online | mJ offline |
 |---|---|---|---|---|---|---|
-| V1 | 0.778 | 0.778 | 0% | 0% | 229 | 229 |
-| V2 | 0.871 | 0.000 | 100% | 100% | 393 | 1301 |
-| V3 | 0.804 | 0.778 | 0% | 16% | 256 | 401 |
-| V4 | 0.840 | 0.815 | 0% | 6% | 249 | 303 |
-| V5 | 0.960 | 0.878 | 0% | 20% | 291 | 476 |
+| V1 | 0.843 | 0.843 | 0% | 0% | 227 | 227 |
+| V2 | 0.872 | 0.000 | 100% | 100% | 398 | 1301 |
+| V3 | 0.879 | 0.843 | 0% | 17% | 258 | 409 |
+| V4 | 0.961 | 0.961 | 0% | 1% | 240 | 248 |
+| V5 | 0.977 | 0.977 | 0% | 0% | 246 | 248 |
 
 ## Fault story: time to detect and false alarms
 
@@ -50,11 +50,11 @@ Every test group plays the story `normal:15,imbalance:40,normal:15,misalignment:
 
 | Version | Faults detected | Mean time to detect (s) | Slowest (s) | False alarms (in 225 healthy windows) | Wrong fault named |
 |---|---|---|---|---|---|
-| V1 | 23 of 25 | 5.5 | 19.1 | 4 | 7 |
-| V2 | 21 of 25 | 5.8 | 15.9 | 9 | 3 |
-| V3 | 22 of 25 | 4.4 | 9.2 | 6 | 4 |
-| V4 | 24 of 25 | 4.7 | 14.6 | 3 | 4 |
-| V5 | 25 of 25 | 5.2 | 15.0 | 4 | 3 |
+| V1 | 24 of 25 | 4.8 | 13.1 | 4 | 2 |
+| V2 | 21 of 25 | 5.4 | 10.1 | 10 | 2 |
+| V3 | 23 of 25 | 4.8 | 14.5 | 8 | 1 |
+| V4 | 24 of 25 | 4.4 | 13.7 | 4 | 1 |
+| V5 | 25 of 25 | 4.2 | 13.6 | 3 | 1 |
 
 - **False alarm:** an alert naming a fault while the fan is really normal.
 - **Wrong fault named:** an alert naming the wrong fault while the fan really has one.

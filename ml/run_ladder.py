@@ -51,15 +51,17 @@ FIXED_VERSIONS = (1, 2, 3, 4)
 SWEEP = np.round(np.linspace(0.30, 1.00, 15), 2)
 
 
-def predict_folds(df: pd.DataFrame, col: str, seed: int = 0, rf12: bool = True) -> pd.DataFrame:
+def predict_folds(df: pd.DataFrame, col: str, seed: int = 0, rf12: bool = True,
+                  setup: models.Setup = models.TODAY) -> pd.DataFrame:
     """Every model's answer (and the trees' confidence) on every window of df, out of
-    fold: each window is predicted by models trained on the other values of df[col]."""
+    fold: each window is predicted by models trained on the other values of df[col].
+    setup: which numbers and models (default: today's, see models.py)."""
     out = []
     for g in sorted(df[col].unique()):
         train, test = df[df[col] != g], df[df[col] == g]
         res = test[["id", "label"]].copy()
         res["group"] = g
-        for name, (clf, cols) in models.ladder_models(seed, rf12).items():
+        for name, (clf, cols) in models.ladder_models(seed, rf12, setup).items():
             clf.fit(train[cols].values, train["label"].values)
             cls, conf = tree_out_batch(clf, test[cols].values)
             res[name] = cls
