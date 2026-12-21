@@ -1,6 +1,6 @@
 # Software proof on MaFaulDa: results
 
-Made by `python ml/run_all.py` on 2026-12-21 (5 min). Don't edit by hand: run it again instead.
+Made by `python ml/run_all.py` on 2026-12-22 (5 min). Don't edit by hand: run it again instead.
 
 - **Main test:** groups cover the whole speed range, recordings never seen. Train on all test groups but one, test on that one, every group once. Repeated **10 times** with different splits and model randomness. Numbers are **mean ± standard deviation** over the repeats.
 - **Energy:** estimated from the part specs (`laptop/energy_model.py`), not measured.
@@ -62,6 +62,25 @@ How many checks (1 s windows) one charge of a 2,000 mAh battery at 3.7 V pays fo
 | V3 (no mic) | 42 | 104k | +46% |
 | V4 | 68 | 110k | +54% |
 | V5 | 136 | 98k | +38% |
+
+## What a person sees: the alerts (main test)
+
+The table above judges every second on its own. The chip doesn't alarm on one second: it sends an alert only when **3 answers in a row** agree on a new state (`checkAlert` in the firmware, the same rule in the simulator). Here that rule is scored with the same models and answers: nothing is retrained.
+
+Each test group is replayed as one long stream: a healthy part, a fault part, a healthy part, the next fault, and so on (on MaFaulDa, whose recordings are only 5 s each: healthy 10 s, fault 20 s). Every fault recording is used once (the same fault, in order of severity and speed, so the fan changes slowly); about 135 fault parts per repeat. Healthy recordings are fewer, so they are reused between faults. The chip's memory carries on from part to part, so the lag after every change counts.
+
+| Version | Faults caught (%) | Seconds to the alert | Alerts naming the wrong fault (% of faults) | Healthy seconds called a fault (per 100) | False alarms (per 100 healthy seconds) |
+|---|---|---|---|---|---|
+| V1 | 98.7 | 4.2 | 11.6 ± 2.9 | 24.6 | 2.8 ± 0.7 |
+| V2 | 100.0 | 3.1 | 10.8 ± 1.6 | 36.5 | 3.7 ± 0.3 |
+| V2 + mic (ref) | 100.0 | 3.0 | 3.6 ± 0.9 | 9.1 | 1.3 ± 0.3 |
+| V3 (no mic) | 99.8 | 3.5 | 9.8 ± 2.0 | 30.4 | 3.1 ± 0.6 |
+| V4 | 99.8 | 3.7 | 5.5 ± 2.1 | 15.8 | 1.7 ± 0.6 |
+| V5 | 100.0 | 3.0 | 4.5 ± 1.5 | 16.9 | 2.2 ± 0.2 |
+
+- "Seconds to the alert": from the start of the fault; 3 is the fastest possible.
+- The last two columns show what the rule does: one wrong second is no longer an alarm.
+- Not scored: the share of seconds where the shown state is right. The stream changes far more often than a real fan, so that number would measure the test, not the chip.
 
 ## Success checks (docs/PROJECT_PLAN.md section 5)
 

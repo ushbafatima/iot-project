@@ -13,6 +13,7 @@ import datetime
 import pandas as pd
 
 from ladder import FIXED_T, FIXED_U
+import alert_score as A
 import score_results as S
 
 METRICS = ["macro_f1", "accuracy", "mJ_per_window", "pct_vibration", "pct_mic", "pct_laptop", "msgs_per_100",
@@ -130,6 +131,43 @@ def battery_section(summary, order):
             md_table(["Version", "Extra wait per window (ms)", "Checks per charge", "vs V2"], rows), ""]
 
 
+def alert_section(rep, order, agree):
+    """Report lines: what a person sees, the chip's alerts (ml/alert_score.py)."""
+    a = rep["alerts"].groupby("version")
+    m, s = a.mean(numeric_only=True), a.std(numeric_only=True).fillna(0)
+    rows = [[S.show(v), f"{m.loc[v, 'caught']:.1f}", f"{m.loc[v, 'seconds']:.1f}",
+             f"{m.loc[v, 'wrong_fault']:.1f} ± {s.loc[v, 'wrong_fault']:.1f}",
+             f"{m.loc[v, 'per_second']:.1f}", f"{m.loc[v, 'false_alarms']:.1f} ± {s.loc[v, 'false_alarms']:.1f}"]
+            for v in order if v in m.index]
+    parts = round(m["parts"].mean())
+    skipped = round(m["groups_skipped"].mean())
+    return ["## What a person sees: the alerts (main test)", "",
+            "The table above judges every second on its own. The chip doesn't alarm on one second: "
+            f"it sends an alert only when **{agree} answers in a row** agree on a new state "
+            "(`checkAlert` in the firmware, the same rule in the simulator). Here that rule is "
+            "scored with the same models and answers: nothing is retrained.",
+            "",
+            "Each test group is replayed as one long stream: a healthy part, a fault part, a healthy "
+            "part, the next fault, and so on (on MaFaulDa, whose recordings are only 5 s each: healthy "
+            "10 s, fault 20 s). Every fault recording is used once (the same fault, in order of severity "
+            f"and speed, so the fan changes slowly); about {parts} fault parts per repeat. Healthy recordings "
+            "are fewer, so they are reused between faults. The chip's memory carries on from part to "
+            "part, so the lag after every change counts."
+            + (f" Test groups with no healthy recording can't be streamed and are left out: {skipped} per repeat."
+               if skipped else ""),
+            "",
+            md_table(["Version", "Faults caught (%)", "Seconds to the alert",
+                      "Alerts naming the wrong fault (% of faults)",
+                      "Healthy seconds called a fault (per 100)",
+                      "False alarms (per 100 healthy seconds)"], rows),
+            "",
+            f"- \"Seconds to the alert\": from the start of the fault; {agree} is the fastest possible.",
+            "- The last two columns show what the rule does: one wrong second is no longer an alarm.",
+            "- Not scored: the share of seconds where the shown state is right. The stream changes "
+            "far more often than a real fan, so that number would measure the test, not the chip.",
+            ""]
+
+
 def md_table(header, rows):
     out = ["| " + " | ".join(header) + " |", "|" + "|".join("---" for _ in header) + "|"]
     out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
@@ -190,6 +228,8 @@ def write_report(ds, cmd, report, data_lines, p2_checks, summary, rep, lam, devi
     lines += ["", "![Main graph](main_graph.png)", "", "![Which step decided](steps.png)", ""]
     lines += per_fault_section(ds, rep, order)
     lines += battery_section(summary, order)
+    if "alerts" in rep:
+        lines += alert_section(rep, order, A.firmware_agree())
     lines += ["## Success checks (docs/PROJECT_PLAN.md section 5)", ""]
     rows = []
     for claim, d in checks.groupby("claim", sort=False):

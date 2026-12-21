@@ -12,7 +12,7 @@ python ml/run_all.py --dataset fan      # fan: laptop/data/rec_*.csv, test on a 
 python ml/run_all.py --repeats 2        # quicker
 ```
 
-It writes `results/<dataset>/RESULTS.md` with every table, check and graph, including F1 per fault, a confusion graph (V1 vs V5) and the energy as checks per battery charge. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
+It writes `results/<dataset>/RESULTS.md` with every table, check and graph, including F1 per fault, a confusion graph (V1 vs V5), the energy as checks per battery charge, and the alerts a person sees (the chip's 3-in-a-row rule). That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
 
 It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/esp32_export/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
 
@@ -98,6 +98,7 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 | `run_ladder.py` | 3 | Trains the models per test group and runs V1–V4 on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and V4 with t = u from 0.30 to 1.00 (`phase3_threshold_sweep.csv`) |
 | `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Can also write the device files |
 | `run_all.py` | 1–4, 5c | The one command: runs every phase with repeats, then hands the tables to `report.py` |
+| `alert_score.py` | 4 | What a person sees: scores the chip's own alert rule (3 answers in a row, read from `firmware/fan_monitor/fan_config.h`) on long streams of the test recordings: faults caught, seconds to the alert, wrong fault named, false alarms. Same models and answers, nothing retrained |
 | `run_sim.py` | – | The full-system simulation in one command (see above): starts the laptop side, runs the virtual ESP32, writes `SIMULATION.md` |
 | `score_sim.py` | – | Scores the virtual ESP32's own logs; a window with no answer counts as wrong |
 | `build_viewer.py` | – | Builds `simulation_viewer.html` from the saved logs and results (page layout in `viewer/template.html`) |

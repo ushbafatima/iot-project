@@ -108,10 +108,12 @@ python ml/check_hardware.py --logs laptop/logs/hw --dataset fan
 | `ml/run_ladder.py` | V1–V4 on test windows, using `ladder.route` |
 | `ml/learn_policy.py` | Learns t and u (V5) on training groups only, plus the device export |
 | `ml/score_results.py` | Scores and the 4 success checks from `docs/PROJECT_PLAN.md` section 5 |
+| `ml/alert_score.py` | Scores the alerts a person sees (your `checkAlert` rule, `ALERT_AGREE` read from `fan_config.h`) |
 | `ml/README.md` | Full details: every file, output and option |
 
 ## 4. Open points
 
 - **Energy is estimated from the part specs**, not measured. Your 4 step measurements in Phase 5d will show how close the estimate is, and the live test's INA219 numbers are checked against it by `check_hardware.py`.
+- **LEDs and beep follow every single second** (`fan_monitor.ino`, `alert = cls > 0` in the loop): one wrong second makes the fan beep. They could follow the alert state instead, which already waits for `ALERT_AGREE` answers in a row. Your call, it's your firmware.
 - **The MaFaulDa hard test** (testing at speeds far outside training) is reported, not judged. Every version drops there, which is expected, and the report says so.
 - **Fan results can only be judged once the recordings exist.** Until then, everything in `results/` is MaFaulDa.
