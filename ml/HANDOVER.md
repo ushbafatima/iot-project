@@ -10,12 +10,25 @@ Where the software proof stands, and what to do next to run it on the fan.
   - Energy comes from `laptop/energy_model.py`.
   - The device files are written by your `laptop/device_export.py`.
 - **The same code runs on fan recordings** (Phase 5c). It was tried end to end on your simulated fans.
-- **Tests:** `python -m pytest ml/tests -q` (22 tests, no data needed). Two of them check that `ml/` matches your code:
+- **Tests:** `python -m pytest ml/tests -q` (29 tests, no data needed). Two of them check that `ml/` matches your code:
   - every version takes the same path as `ladder.route`
   - the t and u search gives exactly the same t and u as `train.py`'s search
+- **The full-system simulation runs in one command:** `python ml/run_sim.py` (needs Mosquitto). It uses your replay mode: the virtual ESP32 plays unseen MaFaulDa windows over MQTT. Results in `results/mafaulda/SIMULATION.md`:
+  - **online:** the system works, and matches `ml/` on the same windows (V5 F1 0.960 vs 0.964)
+  - **offline:** with no laptop, V5 still gets F1 0.878, while V2 drops to 0
+  - **fault story:** on all 5 test groups, V5 caught 25 of 25 faults, in about 5 s on average
 
-- **The full-system simulation runs in one command:** `python ml/run_sim.py` (needs Mosquitto). It uses your replay mode: the virtual ESP32 plays unseen MaFaulDa windows over MQTT, first with the laptop online, then offline. Results in `results/mafaulda/SIMULATION.md`.
-- **One fix in your `laptop/sim_device.py`:** when the laptop doesn't answer, the simulation now charges the full 2 s the radio waits, like `net.h` does. Before, it charged the normal 0.15 s, so every failed offload was about 925 mJ too cheap, and an outage looked almost free.
+### What changed in your `laptop/sim_device.py`
+
+Nothing existing changed behaviour except one bug fix:
+
+1. **Bug fix:** when the laptop doesn't answer, the simulation now charges the full 2 s the radio waits, like `net.h` does. Before, it charged the normal 0.15 s, so every failed offload was about 925 mJ too cheap, and an outage looked almost free.
+2. **New option `--scenario`** (you OK'd it): plays a fault story, for example `--scenario "normal:15,imbalance:40,normal:15,misalignment:40,normal:15"`, through all 5 versions with your alert logic. With `--replay`, windows are never repeated: a story needing more windows than the test group has is refused.
+3. **New log column `alert`** at the end of `device_v*.csv`: the class of the alert sent in that window, or -1. `evaluate.py` reads columns by name, so it's unaffected.
+
+### An idea for the firmware (your call)
+
+Offline, every request to the laptop keeps the radio on for 2 s, so V5's energy goes from 291 to 476 mJ per window. If the board **stopped asking the laptop for a while after a few failed requests in a row** (and tried again later), it would keep most of that energy. A few lines in `net.h` / `fan_monitor.ino`.
 
 ## 2. What you need to do
 
@@ -28,16 +41,9 @@ Where the software proof stands, and what to do next to run it on the fan.
 
 Both use the same models (`ladder.py`, the same tree and forest settings) and the same t and u search, so the board runs the same method that `ml/` tested on days it never saw. Nothing is copied by hand between them.
 
-### Step 1: one fix in `train.py` (5 minutes)
+### Step 1: `class_weight="balanced"` in `train.py` ✅ done
 
-Add `class_weight="balanced"` to the 4 models in step 2 of `train.py` (tree 1, tree 2, rf12, rf16), and to the 2 final forests near the end:
-
-```python
-DecisionTreeClassifier(max_depth=4, min_samples_leaf=8, class_weight="balanced", random_state=0)
-RandomForestClassifier(n_estimators=150, min_samples_leaf=2, class_weight="balanced", random_state=0)
-```
-
-**Why:** "normal" is the smallest class. Without balanced weights the models mostly ignore it: on MaFaulDa, tree 1 got most normal windows wrong. `ml/models.py` already uses it, so after this fix `train.py` and `ml/` train exactly the same models. (Checked: with balanced weights, the confidence in the exported C code is exactly the confidence Python learns t and u from.)
+All 6 models in `train.py` now use `class_weight="balanced"`, like `ml/models.py`, so both train exactly the same models. Without it, "normal" (the smallest class) gets mostly ignored. (Checked: with balanced weights, the confidence in the exported C code is exactly the confidence Python learns t and u from.)
 
 ### Step 2: record the fan (Phase 5b)
 
