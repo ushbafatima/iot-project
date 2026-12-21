@@ -26,11 +26,22 @@ Interactive (real time, for the dashboard and demos):
 Experiment (fast, all 5 versions on every fault, for evaluate.py):
   python sim_device.py --experiment
 
+Replay mode (real recorded windows instead of simulated ones, e.g. MaFaulDa):
+  python train.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda
+  python fog_server.py --models models/mafaulda --logs logs/replay
+  python sim_device.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda --experiment
+  python evaluate.py --logs logs/replay
+  It plays only --test-group (4), the windows the models never saw. The experiment plays each of
+  them once per version, grouped by fault, so every version sees exactly the same windows.
+  The label names come from the models folder (labels.json), so 2 is "misalignment" here.
+  Interactive replay works too: type 0..2 to switch the fault being played back.
+
 Needs: Mosquitto running, fog_server.py running, and models/ from train.py.
 """
 import argparse
 import csv
 import glob
+import json
 import os
 import sys
 import threading
@@ -42,7 +53,7 @@ import paho.mqtt.client as mqtt
 from sklearn.metrics import f1_score
 
 import energy_model as E
-from common import LABELS
+from common import N_SLOTS, load_labels
 from ladder import FIXED_T, FIXED_U, VERSIONS, laptop_n, load_learned, route, rules, tree_out
 from sim_features import accel_features, mic_features
 from sim_signals import Fan
@@ -54,20 +65,63 @@ ap.add_argument("--version", type=int, default=5, choices=list(VERSIONS))
 ap.add_argument("--t", type=float, default=FIXED_T, help="rule 1, fixed (v3, v4): when to listen")
 ap.add_argument("--u", type=float, default=FIXED_U, help="rule 2, fixed (v4): when to ask the laptop")
 ap.add_argument("--summary", type=int, default=60, help="windows per summary message")
-ap.add_argument("--fault", type=int, default=0, help="starting fault, 0..4")
+ap.add_argument("--fault", type=int, default=0, help="starting fault, 0..4 (replay: 0..number of labels - 1)")
 ap.add_argument("--severity", type=float, default=None, help="0..1, default random each window")
 ap.add_argument("--fan-seed", type=int, default=33, help="33 is a fan the models never saw")
-ap.add_argument("--logs", default="logs/sim", help="where the device keeps its own per window log")
+ap.add_argument("--logs", default=None, help="where the device keeps its own per window log "
+                                            "(default logs/sim, or logs/replay in replay mode)")
 ap.add_argument("--host", default="localhost")
+ap.add_argument("--models", default="models", help="models folder from train.py (replay: e.g. models/mafaulda)")
+ap.add_argument("--replay", default=None, help="play back real windows from this .npz instead of simulating")
+ap.add_argument("--test-group", type=int, default=4, help="replay: the group the models never saw")
 args = ap.parse_args()
+if args.logs is None:
+    args.logs = "logs/replay" if args.replay else "logs/sim"
 
-tree1 = joblib.load("models/tree1.joblib")
-tree2 = joblib.load("models/tree2.joblib")
-learned = load_learned()
-print(f"Learned rules for v5: t = {learned['t']:.2f}, u = {learned['u']:.2f}")
-fan = Fan(args.fan_seed)
+try:
+    tree1 = joblib.load(os.path.join(args.models, "tree1.joblib"))
+    tree2 = joblib.load(os.path.join(args.models, "tree2.joblib"))
+except FileNotFoundError:
+    raise SystemExit(f"No tree1/tree2 in {args.models}/. Run train.py first.")
+learned = load_learned(os.path.join(args.models, "thresholds.json"))
+NAMES = load_labels(args.models)
+print(f"Learned rules for v5: t = {learned['t']:.2f}, u = {learned['u']:.2f}   labels: {', '.join(NAMES)}")
 rng = np.random.default_rng(args.fan_seed + 1)
+if not 0 <= args.fault < len(NAMES):
+    raise SystemExit(f"--fault must be 0..{len(NAMES) - 1} ({', '.join(NAMES)}).")
+
+if args.replay:
+    from replay_data import Windows
+    W = Windows(args.replay)
+    if W.names != NAMES:
+        raise SystemExit(f"{args.replay} has labels {W.names} but {args.models}/labels.json has {NAMES}. "
+                         "Train the replay models on the same file.")
+    test_idx = W.indices([args.test_group])
+    if len(test_idx) == 0:
+        raise SystemExit(f"No windows in test group {args.test_group}.")
+    POOL = {k: test_idx[W.label[test_idx] == k] for k in range(len(NAMES))}
+    print(f"Replay: {len(test_idx)} windows from group {args.test_group} "
+          f"({', '.join(f'{NAMES[k]} {len(v)}' for k, v in POOL.items())})")
+    next_in_pool = {k: 0 for k in POOL}
+else:
+    fan = Fan(args.fan_seed)
+
+
+def next_window(truth):
+    """(accel counts (1000, 3), mic counts (1000,)) for the fault the device is looking at."""
+    if not args.replay:
+        return fan.window(truth, args.severity)
+    pool = POOL[truth]
+    if len(pool) == 0:
+        raise SystemExit(f"Group {args.test_group} has no {NAMES[truth]} windows.")
+    i = pool[next_in_pool[truth] % len(pool)]
+    next_in_pool[truth] += 1
+    return W.vib[i], W.mic[i]
+
+
 os.makedirs(args.logs, exist_ok=True)
+with open(os.path.join(args.logs, "labels.json"), "w") as fh:    # evaluate.py reads the names from here
+    json.dump(NAMES, fh)
 if args.experiment:                                       # a fresh per window log for every experiment
     for old in glob.glob(os.path.join(args.logs, "device_v*.csv")):
         os.remove(old)
@@ -81,7 +135,7 @@ summ = {}
 
 
 def reset_summary():
-    summ.update({"first": win_id + 1, "n": 0, "steps": [0, 0, 0], "cls": [0] * len(LABELS),
+    summ.update({"first": win_id + 1, "n": 0, "steps": [0, 0, 0], "cls": [0] * N_SLOTS,
                  "q": 0.0, "s": 0.0, "fails": 0, "msgs": 0})
 
 
@@ -201,7 +255,7 @@ def run_window():
     t_rule, u_rule = rules(version, state["t"], state["u"], learned)
     start = time.time()
 
-    acc, mic = fan.window(truth, args.severity)
+    acc, mic = next_window(truth)
     f12 = accel_features(acc)
     fail, wait = 0, E.T_WAIT
 
@@ -263,21 +317,28 @@ def keyboard():
         if cmd == "q":
             state["quit"] = True
             break
-        if cmd.isdigit() and int(cmd) < len(LABELS):
+        if cmd.isdigit() and int(cmd) < len(NAMES):
             state["fault"] = int(cmd)
-            print(f"--- the simulated fan now has: {LABELS[state['fault']]} ---")
+            print(f"--- the {'replayed recording' if args.replay else 'simulated fan'} now has: "
+                  f"{NAMES[state['fault']]} ---")
         elif cmd:
             handle_command(cmd)
 
 
 if args.experiment:
-    print(f"Experiment: {args.windows} windows per fault, versions 1 to 5, summary every {state['summary']}\n")
+    if args.replay:
+        print(f"Experiment: every group {args.test_group} window once per version, versions 1 to 5, "
+              f"summary every {state['summary']}\n")
+    else:
+        print(f"Experiment: {args.windows} windows per fault, versions 1 to 5, summary every {state['summary']}\n")
     for v in VERSIONS:
         state["version"] = v
+        if args.replay:
+            next_in_pool = {k: 0 for k in POOL}             # every version plays the same windows
         steps, truths, preds, energy, msgs = [], [], [], 0.0, 0
-        for fault in range(len(LABELS)):
+        for fault in range(len(NAMES)):
             state["fault"] = fault
-            for _ in range(args.windows):
+            for _ in range(len(POOL[fault]) if args.replay else args.windows):
                 step, cls, conf, mJ, m = run_window()
                 steps.append(step)
                 truths.append(fault)
@@ -288,21 +349,21 @@ if args.experiment:
         energy += sq * E.VOLTS
         n = len(steps)
         acc = np.mean(np.array(truths) == np.array(preds))
-        f1 = f1_score(truths, preds, average="macro", labels=list(range(len(LABELS))), zero_division=0)
+        f1 = f1_score(truths, preds, average="macro", labels=list(range(len(NAMES))), zero_division=0)
         print(f"v{v}: accuracy {acc:.1%}, macro F1 {f1:.3f}, mic {steps.count(2) / n:.0%}, "
               f"laptop {steps.count(3) / n:.0%}, {energy / n:.0f} mJ per window, "
               f"{100 * msgs / n:.0f} radio messages per 100 windows")
         time.sleep(0.3)
     print(f"\nDone. Now run:  python evaluate.py --logs {args.logs}")
 else:
-    print(f"Virtual S3 running. Fault: {LABELS[state['fault']]}. "
-          "Type 0-4 to change the fault, v1-v5, t0.80, u0.80, s10, q to quit.\n")
+    print(f"Virtual S3 running{' (replay)' if args.replay else ''}. Fault: {NAMES[state['fault']]}. "
+          f"Type 0-{len(NAMES) - 1} to change the fault, v1-v5, t0.80, u0.80, s10, q to quit.\n")
     threading.Thread(target=keyboard, daemon=True).start()
     while not state.get("quit"):
         step, cls, conf, mJ, msgs = run_window()
-        name = LABELS[cls] if cls >= 0 else "unknown"
+        name = NAMES[cls] if 0 <= cls < len(NAMES) else "unknown"
         who = {1: "vibration", 2: "vibration + mic", 3: "LAPTOP"}[step]
-        print(f"#{win_id:<5} v{state['version']} fan really: {LABELS[state['fault']]:<11} "
+        print(f"#{win_id:<5} v{state['version']} fan really: {NAMES[state['fault']]:<12} "
               f"decided: {name:<11} conf {conf:.2f} by {who:<16} {mJ:5.0f} mJ  "
               f"{'radio: ' + str(msgs) + ' msg' if msgs else 'no radio'}")
     send_summary()

@@ -10,6 +10,7 @@ Silence is normal: it means the edge is deciding by itself.
 Run (with Mosquitto running):
   python dashboard.py
   python dashboard.py --save dashboard.png     also saves a screenshot every time it redraws
+  python dashboard.py --models models/mafaulda replay mode: label names from that folder's labels.json
 Press s in the window to save dashboard.png.
 """
 import argparse
@@ -21,15 +22,18 @@ from collections import deque
 import matplotlib.pyplot as plt
 import paho.mqtt.client as mqtt
 
-LABELS = ["normal", "imbalance", "obstruction", "blocked", "off"]
+from common import N_SLOTS, load_labels
+
 STEP_NAMES = {1: "vibration", 2: "vibration + mic", 3: "the laptop"}
-N_SUMMARY = 7 + len(LABELS) + 4          # 16 fields
+N_SUMMARY = 7 + N_SLOTS + 4              # 16 fields, whatever the labels
 OFFLOAD_TIMEOUT = 2.5                    # s: the edge gives up after 2 s, so after this it's "no answer"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default="localhost")
 ap.add_argument("--save", default=None, help="save a screenshot to this file on every redraw")
+ap.add_argument("--models", default="models", help="where labels.json is (replay: e.g. models/mafaulda)")
 args = ap.parse_args()
+LABELS = load_labels(args.models)        # the fan's 5, or the replay data's own names
 
 # Everything the dashboard knows. draw() gets a copy of this dict.
 data = {
@@ -72,7 +76,7 @@ def on_message(client, userdata, msg):
         elif msg.topic == "fan/summary":
             if len(p) != N_SUMMARY:
                 raise ValueError(f"summary needs {N_SUMMARY} fields")
-            k = 7 + len(LABELS)
+            k = 7 + N_SLOTS
             item = {"first": int(p[0]), "last": int(p[1]), "version": int(p[2]), "n": int(p[3]),
                     "steps": [int(v) for v in p[4:7]], "counts": [int(v) for v in p[7:k]],
                     "fails": int(p[k]), "msgs": int(p[k + 1]),

@@ -2,6 +2,9 @@
 
 Software phase:  python evaluate.py --logs logs/sim
   Uses the device's own per window logs (device_v1.csv ... device_v5.csv).
+Replay mode:     python evaluate.py --logs logs/replay
+  Same as the software phase, on real recorded windows. The label names come from
+  labels.json in the logs folder (sim_device.py writes it).
 Hardware phase:  python evaluate.py --logs logs/hw
   The real board doesn't send every window, so this uses the summaries fog_server.py saved.
   Accuracy and macro F1 come from the per fault counts in each summary plus the truth typed
@@ -23,11 +26,12 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
-from common import LABELS
+from common import N_SLOTS, load_labels
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--logs", default="logs/sim")
 args = ap.parse_args()
+LABELS = load_labels(args.logs)          # labels.json from sim_device.py, else the fan's 5
 
 NAMES = {1: "v1 Vibration only", 2: "v2 Laptop only", 3: "v3 Vibration, then laptop (fixed t)",
          4: "v4 Full ladder (fixed t, u)", 5: "v5 Full ladder (learned t, u)"}
@@ -68,8 +72,10 @@ else:
     if s.empty:
         raise SystemExit("No summaries with a truth label. Type the true fault number in fog_server.py while it runs.")
     s["truth"] = s["truth"].astype(float).astype(int)
-    count_cols = [f"n_{l}" for l in LABELS]
-    s["right"] = [r[f"n_{LABELS[int(r['truth'])]}"] for _, r in s.iterrows()]
+    # the 5 count slots sit right after step3, whatever their header names are
+    first = list(s.columns).index("step3") + 1
+    count_cols = list(s.columns[first:first + N_SLOTS])
+    s["right"] = [r[count_cols[int(r["truth"])]] for _, r in s.iterrows()]
     s["mJ"] = s["avg_mA"] * 5 * s["avg_ms"] / 1000 * s["n"]          # total energy of the block
     for v, d in s.groupby("version"):
         n = d["n"].sum()
