@@ -1,6 +1,6 @@
 # Software proof on MaFaulDa: results
 
-Made by `python ml/run_all.py` on 2026-12-21 (5 min). Don't edit by hand: run it again instead.
+Made by `python ml/run_all.py` on 2026-12-21 (9 min). Don't edit by hand: run it again instead.
 
 - **Main test:** groups cover the whole speed range, recordings never seen. Train on all test groups but one, test on that one, every group once. Repeated **10 times** with different splits and model randomness. Numbers are **mean ± standard deviation** over the repeats.
 - **Energy:** estimated from the part specs (`laptop/energy_model.py`), not measured.
@@ -34,6 +34,34 @@ Made by `python ml/run_all.py` on 2026-12-21 (5 min). Don't edit by hand: run it
 ![Main graph](main_graph.png)
 
 ![Which step decided](steps.png)
+
+## Per fault (main test)
+
+F1 for each fault on its own: how well each version finds it.
+
+| Version | normal | imbalance | misalignment |
+|---|---|---|---|
+| V1 | 0.467 ± 0.025 | 0.921 ± 0.005 | 0.773 ± 0.013 |
+| V2 | 0.687 ± 0.015 | 0.967 ± 0.003 | 0.892 ± 0.007 |
+| V2 + mic (ref) | 0.913 ± 0.013 | 0.983 ± 0.001 | 0.975 ± 0.004 |
+| V3 (no mic) | 0.572 ± 0.041 | 0.954 ± 0.009 | 0.852 ± 0.014 |
+| V4 | 0.628 ± 0.035 | 0.956 ± 0.006 | 0.886 ± 0.016 |
+| V5 | 0.843 ± 0.041 | 0.975 ± 0.005 | 0.953 ± 0.007 |
+
+![What each fault was called](confusion.png)
+
+## Battery life and delay (from the energy estimates)
+
+How many checks (1 s windows) one charge of a 2,000 mAh battery at 3.7 V pays for. Converter losses and sleep between checks are ignored, so these are upper bounds: the comparison between versions is what matters. Real hours depend on how often the fan is checked, which the live test (Phase 5d) measures. "Extra wait" is the average time after the 1 s of vibration before the answer is known (listening 0.30 s, asking the laptop about 0.20 s).
+
+| Version | Extra wait per window (ms) | Checks per charge | vs V2 |
+|---|---|---|---|
+| V1 | 0 | 118k | +67% |
+| V2 | 200 | 71k | +0% |
+| V2 + mic (ref) | 500 | 60k | -15% |
+| V3 (no mic) | 42 | 104k | +46% |
+| V4 | 68 | 110k | +54% |
+| V5 | 136 | 98k | +38% |
 
 ## Success checks (docs/PROJECT_PLAN.md section 5)
 

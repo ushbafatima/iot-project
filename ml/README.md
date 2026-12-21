@@ -12,7 +12,7 @@ python ml/run_all.py --dataset fan      # fan: laptop/data/rec_*.csv, test on a 
 python ml/run_all.py --repeats 2        # quicker
 ```
 
-It writes `results/<dataset>/RESULTS.md` with every table, check and graph. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
+It writes `results/<dataset>/RESULTS.md` with every table, check and graph, including F1 per fault, a confusion graph (V1 vs V5) and the energy as checks per battery charge. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
 
 It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/device_files/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
 
@@ -44,14 +44,15 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 | File | Phase | What it does |
 |---|---|---|
 | `paths.py` | – | Project folders, and access to Danish's shared code in `laptop/` |
-| `datasets.py` | – | Everything dataset-specific: MaFaulDa and fan recordings, their labels and test groups |
+| `datasets.py` | – | Everything dataset-specific: MaFaulDa and fan recordings, their labels and test groups, and the `--dataset` options every script shares |
 | `models.py` | – | The ladder's models (tree 1, tree 2, rf16, rf12) in one place |
 | `download_mafaulda.py` | 1 | Downloads the 3 parts we use (normal, imbalance, horizontal misalignment: 579 recordings, about 4 GB) from Kaggle. Needs a Kaggle API key. Safe to run again: it skips files already downloaded |
 | `prepare_mafaulda.py` | 1 | Turns the recordings into what our device's sensors would record, cuts them into 1 second windows, and computes the 16 numbers with `laptop/sim_features.py` |
 | `check_unsure.py` | 2 | Checks the ladder can work: is tree 1 sometimes unsure, more often wrong when unsure, and do the helpers fix those windows? Main test (pass/fail) and, for MaFaulDa, the hard test (reported). Saves `data/results/<dataset>/phase2_predictions.csv` and `phase2_sure_vs_wrong.png` |
 | `run_ladder.py` | 3 | Trains the models per test group and runs V1–V4 on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and V4 with t = u from 0.30 to 1.00 (`phase3_threshold_sweep.csv`) |
 | `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Can also write the device files |
-| `run_all.py` | 1–4, 5c | The one command: runs everything with repeats and writes `results/<dataset>/RESULTS.md` |
+| `run_all.py` | 1–4, 5c | The one command: runs every phase with repeats, then hands the tables to `report.py` |
+| `report.py` | 4 | Writes `results/<dataset>/RESULTS.md` and its graphs (main graph, confusion, battery table). Only writes; computes nothing new |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
 ## Running the steps one by one
@@ -100,12 +101,13 @@ python ml/score_results.py data/results/results_*.csv   # real results
 | `step` | which step decided: `1` vibration, `2` mic, `3` laptop |
 | `pred` | predicted label |
 | `mJ` | energy the device used for this window (from `laptop/energy_model.py`) |
+| `s` | optional: how long the window took, in seconds (for the extra wait) |
 | `group` | optional: the speed group, for the per-group table |
 
 Every version must be tested on the **same** windows, or the comparison isn't fair (the script warns if they aren't).
 
 **What it gives** (in `data/results/`):
-- `scores.csv`: per version, the macro F1, accuracy, mJ per window, % decided by each step, and Wi-Fi messages per 100 windows
+- `scores.csv`: per version, the macro F1, accuracy, mJ per window, % decided by each step, Wi-Fi messages per 100 windows, checks per battery charge (2,000 mAh at 3.7 V) and the extra wait per window
 - `scores_by_group.csv`: macro F1 per speed group
 - `accuracy_vs_energy.png` and `steps.png`
 - The success checks from `docs/PROJECT_PLAN.md` section 5, each printed as PASS, FAIL or SKIP:

@@ -32,10 +32,10 @@ import argparse
 import numpy as np
 import pandas as pd
 
-import paths  # noqa: F401  (sets up access to laptop/)
+import paths  # (also sets up access to laptop/)
 import energy_model as E
 from ladder import FIXED_T, FIXED_U, laptop_n, route, step_of, tree_out_batch
-import check_unsure
+import datasets
 import models
 import score_results
 
@@ -44,6 +44,8 @@ import score_results
 ENERGY = {(mic, lap): E.window_charge(mic, lap)[0] * E.VOLTS for mic in (False, True) for lap in (False, True)}
 E_VIB, E_MIC = ENERGY[False, False], ENERGY[True, False]
 E_VIB_LAPTOP, E_ALL = ENERGY[False, True], ENERGY[True, True]
+# Time each path takes, in seconds (1 s of vibration, + 0.30 s mic, + send and wait).
+TIME = {(mic, lap): E.window_charge(mic, lap)[1] for mic in (False, True) for lap in (False, True)}
 
 FIXED_VERSIONS = (1, 2, 3, 4)
 SWEEP = np.round(np.linspace(0.30, 1.00, 15), 2)
@@ -72,9 +74,11 @@ def run_version(p: pd.DataFrame, version: int, t: float, u: float) -> pd.DataFra
     laptop = p["rf12"] if laptop_n(version) == 12 else p["rf16"]
     pred = np.where(lap, laptop, np.where(mic, p["tree2"], p["tree1"]))
     mj = np.where(lap, np.where(mic, E_ALL, E_VIB_LAPTOP), np.where(mic, E_MIC, E_VIB))
+    s = np.where(lap, np.where(mic, TIME[True, True], TIME[False, True]),
+                 np.where(mic, TIME[True, False], TIME[False, False]))
     return pd.DataFrame({"id": p["id"].to_numpy(), "true": p["label"].to_numpy(),
                          "group": p["group"].to_numpy(), "version": f"V{version}",
-                         "step": step_of(mic, lap), "pred": pred, "mJ": mj})
+                         "step": step_of(mic, lap), "pred": pred, "mJ": mj, "s": s})
 
 
 def versions(p: pd.DataFrame, t: float = FIXED_T, u: float = FIXED_U) -> pd.DataFrame:
@@ -82,7 +86,8 @@ def versions(p: pd.DataFrame, t: float = FIXED_T, u: float = FIXED_U) -> pd.Data
     rows = [run_version(p, v, t, u) for v in FIXED_VERSIONS]
     rows.append(pd.DataFrame({"id": p["id"].to_numpy(), "true": p["label"].to_numpy(),
                               "group": p["group"].to_numpy(), "version": "V2MIC", "step": 3,
-                              "pred": p["rf16"].to_numpy(), "mJ": E_ALL}))
+                              "pred": p["rf16"].to_numpy(), "mJ": E_ALL,
+                              "s": TIME[True, True]}))
     return pd.concat(rows, ignore_index=True)
 
 
@@ -123,16 +128,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--t", type=float, default=FIXED_T, help="rule 1, when to listen (V3, V4)")
     ap.add_argument("--u", type=float, default=FIXED_U, help="rule 2, when to ask the laptop (V4)")
-    check_unsure.add_dataset_args(ap)
+    datasets.add_args(ap)
     args = ap.parse_args()
-    ds = check_unsure.dataset_from_args(args)
+    ds = datasets.from_args(args)
 
     df = ds.load()
     print(f"Energy per window (mJ): vibration {E_VIB:.0f}, + mic {E_MIC:.2f}, "
           f"vibration + laptop {E_VIB_LAPTOP:.0f}, vibration + mic + laptop {E_ALL:.2f}")
     print(f"Fixed rules: t = {args.t:.2f}, u = {args.u:.2f}\n")
 
-    out_dir = check_unsure.out_dir(ds)
+    out_dir = paths.results_dir(ds.name)
     out_dir.mkdir(parents=True, exist_ok=True)
     scores = {}
     for name, (col, _) in ds.tests.items():

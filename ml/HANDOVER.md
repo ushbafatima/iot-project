@@ -73,7 +73,8 @@ python train.py --data "data/rec_*.csv"
 
 | File | What it does |
 |---|---|
-| `ml/run_all.py` | The one command (all phases, repeats, report, device files) |
+| `ml/run_all.py` | The one command (all phases, repeats, device files) |
+| `ml/report.py` | Writes `RESULTS.md` and its graphs |
 | `ml/datasets.py` | MaFaulDa and fan recordings: labels, test groups, file checks |
 | `ml/models.py` | The model settings (tree 1, tree 2, both forests) |
 | `ml/run_ladder.py` | V1–V4 on test windows, using `ladder.route` |

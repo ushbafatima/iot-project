@@ -8,6 +8,7 @@ section 7). One row per test window. Columns:
     step      which step decided: 1 vibration, 2 mic, 3 laptop
     pred      predicted label (int)
     mJ        energy used by the device for this window, in millijoules
+    s         optional: how long the window took, in seconds (for the extra wait)
     group     optional: speed group the window came from (for the per-group table)
 
 Output (in --out, default data/results/):
@@ -50,6 +51,13 @@ SAME_F1 = 0.01    # "about the same accuracy": within 1 point of F1
 SAME_MJ = 0.05    # "about the same energy": within 5%
 
 REQUIRED = ["version", "true", "step", "pred", "mJ"]
+
+# Battery life, to make the energy concrete: how many checks (windows) one charge of a
+# common 2,000 mAh Li-ion cell at 3.7 V pays for. Converter losses and sleep between checks
+# are ignored, so it's an upper bound; the ratios between versions are what matter.
+BATTERY_MAH = 2000
+BATTERY_V = 3.7
+BATTERY_MJ = BATTERY_MAH * 3.6 * BATTERY_V * 1000     # mAh -> C (x 3.6), x V -> J, -> mJ
 
 
 def load(paths):
@@ -94,8 +102,27 @@ def score(df):
             row[f"pct_{name}"] = 100 * (d["step"] == s).mean()
         # One Wi-Fi message per window sent to the laptop (step 3).
         row["msgs_per_100"] = 100 * (d["step"] == 3).sum() / n
+        row["checks_per_charge"] = BATTERY_MJ / row["mJ_per_window"]
+        if "s" in d.columns:
+            row["extra_ms"] = 1000 * (d["s"].mean() - 1.0)     # wait after the 1 s of vibration
         rows.append(row)
     return pd.DataFrame(rows).set_index("version")
+
+
+def per_fault_f1(df, labels):
+    """F1 for each fault (rows: versions, columns: labels): which faults each version finds."""
+    out = {}
+    for v in [v for v in ORDER if v in set(df["version"])]:
+        d = df[df["version"] == v]
+        out[v] = f1_score(d["true"], d["pred"], labels=labels, average=None, zero_division=0)
+    return pd.DataFrame(out, index=labels).T
+
+
+def confusion(df, version, labels):
+    """Share (%) of each true fault (rows) given each answer (columns), for one version."""
+    d = df[df["version"] == version]
+    t = pd.crosstab(d["true"], d["pred"]).reindex(index=labels, columns=labels, fill_value=0)
+    return 100 * t.div(t.sum(axis=1).replace(0, 1), axis=0)
 
 
 def score_by_group(df):
