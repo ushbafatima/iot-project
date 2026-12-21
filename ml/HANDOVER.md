@@ -8,15 +8,23 @@ Where the software proof stands, and what to do next to run it on the fan.
 - **`ml/` uses your design:** V1–V5, with V5 = learned t and u.
   - Every version's route comes from your `laptop/ladder.py` (`route`).
   - Energy comes from `laptop/energy_model.py`.
-  - The device files are written by your `laptop/device_export.py`.
+  - The chip's models are now **small boosted trees** (see "New: the chip model" below). Their C files are written by `ml/export_boost.py`, with the **same functions your firmware already calls** (`model1_predict`, `model2_predict`); `thresholds.h` still comes from your `device_export.py`.
 - **The same code runs on fan recordings** (Phase 5c). It was tried end to end on your simulated fans.
-- **Tests:** `python -m pytest ml/tests -q` (29 tests, no data needed). Two of them check that `ml/` matches your code:
+- **Tests:** `python -m pytest ml/tests -q` (61 tests, no data needed). Two of them check that `ml/` matches your code:
   - every version takes the same path as `ladder.route`
   - the t and u search gives exactly the same t and u as `train.py`'s search
 - **The full-system simulation runs in one command:** `python ml/run_sim.py` (needs Mosquitto). It uses your replay mode: the virtual ESP32 plays unseen MaFaulDa windows over MQTT. Results in `results/mafaulda/SIMULATION.md`:
-  - **online:** the system works, and matches `ml/` on the same windows (V5 F1 0.960 vs 0.964)
-  - **offline:** with no laptop, V5 still gets F1 0.878, while V2 drops to 0
-  - **fault story:** on all 5 test groups, V5 caught 25 of 25 faults, in about 5 s on average
+  - **online:** the system works, and matches `ml/` on the same windows exactly (V5 F1 0.977 in both: the same models)
+  - **offline:** with no laptop, V5 still gets F1 0.977 (it almost never needs the laptop), while V2 drops to 0
+  - **fault story:** on all 5 test groups, V5 caught 25 of 25 faults, in about 4 s on average, with the fewest false alarms
+
+### New: the chip model (model study, `RESULTS.md` "Model study")
+
+- **What changed:** tree 1 and tree 2 are now small boosted trees (30 rounds of depth-3 trees) instead of one decision tree each. Same 16 numbers, same ladder, same t and u search.
+- **Why:** on MaFaulDa (10 repeats, unseen recordings) V5 goes from F1 0.924 to 0.954, the chip alone (V1) from 0.72 to 0.85, false alarms from 2.2 to 0.8 per 100 healthy seconds, and V5 asks the laptop for under 1% of windows instead of 16%.
+- **What it costs on the board:** about 15 KB of flash per model (2 models) and about 270 comparisons per answer: microseconds on the S3. `#include <math.h>` for `expf`, already in the headers.
+- **What you need to change in the firmware:** nothing in the code. The new `model_step1.h` and `model_step2.h` are drop-in replacements (checked: the C file holds exactly the trained model, a Python copy of the C loop gives the same answers on 100% of windows, and both headers compile together with `-Wall -Wextra -Werror`).
+- **Speed-aware numbers** (an FFT, the running speed and the 1x / 2x peaks) were tested too and **not** adopted: almost no gain on top of the boosted trees, and they'd need new firmware code and a new recording format. The code stays in `ml/speed_features.py` if you ever want it.
 
 ### What changed in your `laptop/sim_device.py`
 
@@ -36,14 +44,14 @@ Offline, every request to the laptop keeps the radio on for 2 s, so V5's energy 
 
 | Tool | Its job | Owner |
 |---|---|---|
-| `laptop/train.py` | Makes **everything the board and laptop run**: tree 1, tree 2, t and u (firmware headers), and the laptop forests (`models/`) | Danish |
-| `ml/run_all.py` | Makes **the report numbers**: every version tested on days never seen, 10 repeats, the 4 checks | Ushba |
+| `ml/run_all.py` | Makes **the report numbers** (every version tested on days never seen, 10 repeats, the checks) **and everything the board and laptop run**, trained on all the recordings, in `ml/esp32_export/<dataset>/` | Ushba |
+| `laptop/train.py` | Your quick check. It still trains **single** trees, so **don't use its output for the live test**: it would overwrite the boosted model files | Danish |
 
-Both use the same models (`ladder.py`, the same tree and forest settings) and the same t and u search, so the board runs the same method that `ml/` tested on days it never saw. Nothing is copied by hand between them.
+The board then runs exactly the models and the t and u that the report tested, with nothing copied between two trainings.
 
 ### Step 1: `class_weight="balanced"` in `train.py` ✅ done
 
-All 6 models in `train.py` now use `class_weight="balanced"`, like `ml/models.py`, so both train exactly the same models. Without it, "normal" (the smallest class) gets mostly ignored. (Checked: with balanced weights, the confidence in the exported C code is exactly the confidence Python learns t and u from.)
+All 6 models in `train.py` now use `class_weight="balanced"`, like `ml/models.py`. (Since the model study, `ml/` uses boosted trees on the chip and `train.py` still trains single trees, so the board and laptop files now come from `ml/run_all.py`: see the table above.) Without it, "normal" (the smallest class) gets mostly ignored. (Checked: with balanced weights, the confidence in the exported C code is exactly the confidence Python learns t and u from.)
 
 ### Step 2: record the fan (Phase 5b)
 
@@ -63,25 +71,19 @@ python ml/run_all.py --dataset fan
 
 - Trains on some days and tests on a day it never saw, every day once, and writes `results/fan/RESULTS.md` (tables, the 4 checks, graphs).
 - Refuses to run with fewer than 3 days, or with files missing any of the 16 numbers.
-- It also writes device files into `ml/esp32_export/fan/` (not in git). **Don't flash these**: they're only there to cross-check that `ml/` and `train.py` learn about the same t and u. The board's files come from Step 4.
+- It also writes **the board and laptop files** into `ml/esp32_export/fan/` (not in git), trained on all the recordings: `model_step1.h`, `model_step2.h`, `thresholds.h`, and `tree1`, `tree2`, `rf12`, `rf16` `.joblib` with `thresholds.json`. Ushba sends you that folder (zip).
 
 ### Step 4: the board and laptop models for the live test (Phase 5d)
 
-From the `laptop/` folder:
-
-```powershell
-python train.py --data "data/rec_*.csv"
-```
-
-- Give `--data` explicitly: the default `data/*.csv` would also pick up simulated fans (`sim_*.csv`).
-- It writes `model_step1.h`, `model_step2.h`, `thresholds.h` into `firmware/fan_monitor/`, and the forests and `thresholds.json` into `laptop/models/` (what `fog_server.py` and `sim_device.py` load).
-- Then flash, start `fog_server.py`, and run V1–V5 live (`v1` … `v5` on `fan/cmd`).
-- Compare: t and u printed by `train.py` vs the ones in `results/fan/RESULTS.md` should be close. If they're far apart, tell Ushba before the live test: it would mean one recording day is very different from the others.
+- Copy `model_step1.h`, `model_step2.h` and `thresholds.h` from that folder into `firmware/fan_monitor/` and flash. Nothing else in the firmware changes.
+- Start the laptop side with the same folder, from `laptop/`: `python fog_server.py --models ../ml/esp32_export/fan --logs logs/hw`.
+- Then run V1–V5 live (`v1` … `v5` on `fan/cmd`).
+- **Don't run `train.py` after this**: it writes single-tree headers into `firmware/fan_monitor/`.
 
 ### Step 5: the live test, and does it match? (Phase 5d)
 
 - Do it on a **new day**, after re-taping the sensor, so it's a day the models never saw (like the report's test days).
-- Start `python fog_server.py --logs logs/hw`. Wire the INA219, or the energy can't be checked.
+- Start `fog_server.py` as in Step 4. Wire the INA219, or the energy can't be checked.
 - For each version (V5 at least): run each fault for **at least 3 summaries** (3 minutes with `s60`).
 - **Type the true fault in `fog_server.py` the moment you switch it.** The next summary mixes the old and new fault, and the check leaves it out by itself. The first summary of each version is left out too.
 - Then, from the project folder:

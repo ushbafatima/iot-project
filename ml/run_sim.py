@@ -16,8 +16,8 @@ The 3 runs:
             device's own alert logic (3 windows in a row must agree)
 
 Needs: Mosquitto running on this computer (port 1883) and data/windows/ from
-ml/prepare_mafaulda.py. Replay models come from laptop/train.py --replay (made here if
-missing). Nothing in firmware/ or laptop/models/ (the fan's models) is touched.
+ml/prepare_mafaulda.py. Replay models come from ml/replay_models.py: the project's own models
+(ml/models.py), trained like the main test (made here if missing). Nothing in firmware/ or laptop/models/ (the fan's models) is touched.
 
 Writes results/mafaulda/SIMULATION.md and the tables behind it (simulation_<run>.csv). The
 report is built from every saved run, so running one run again keeps the others.
@@ -35,6 +35,7 @@ from pathlib import Path
 import pandas as pd
 
 from paths import DATA_DIR, LAPTOP_DIR, ROOT, report_dir, results_dir
+import replay_models
 import report
 import score_results as S
 import score_sim
@@ -67,8 +68,8 @@ def models_for(args, group: int) -> Path:
     folder = args.models / f"test_group{group}"
     if args.train or not (folder / "tree1.joblib").exists():
         print(f"Training replay models without group {group} into {folder} ...", flush=True)
-        subprocess.run(laptop("train.py", "--replay", args.npz, "--models", folder, "--test-group", group),
-                       cwd=LAPTOP_DIR, check=True)
+        t, u = replay_models.train_replay(group, folder)
+        print(f"  t = {t:.2f}, u = {u:.2f}", flush=True)
     return folder
 
 
@@ -180,8 +181,9 @@ def write_report(cmd: str, minutes: float, args) -> Path:
         "**What runs.** The virtual ESP32 (`laptop/sim_device.py`, the same ladder, alerts and summaries as "
         "the firmware) replays **real MaFaulDa windows** and talks over **real MQTT** (Mosquitto) to the "
         "real laptop side (`laptop/fog_server.py`). Scores come from the device's own per window logs.", "",
-        "- **Models:** `laptop/train.py --replay`, trained without the test group (t and u learned on one "
-        "of the other groups). The windows played were never seen by the models.",
+        "- **Models:** the project's own (`ml/models.py`: boosted trees on the chip, forests on the laptop), "
+        "trained without the test group, with t and u learned only on the other groups "
+        "(`ml/replay_models.py`). The windows played were never seen by the models.",
         "- **Energy:** the same estimates as the software proof (`laptop/energy_model.py`), plus alerts, "
         "summaries and a realistic random Wi-Fi delay. A failed offload costs the full 2 s the radio waits.",
         "- **What this is:** a check that the **system** works, not a new accuracy result. The accuracy "
@@ -200,9 +202,9 @@ def write_report(cmd: str, minutes: float, args) -> Path:
                   md(["Version", "F1, simulation", "F1, ml/", "Asked the laptop, simulation", "Asked the laptop, ml/"],
                      [[v, f"{r.f1_sim:.3f}", f"{r.f1_ml:.3f}", f"{r.pct_laptop_sim:.0f}%", f"{r.pct_laptop_ml:.0f}%"]
                       for v, r in match.iterrows()]), "",
-                  "The two use different model sets (`train.py` trains its trees on fewer groups), so small "
-                  "differences are expected. A fixed rule (V3, V4) can move a lot when the trees change; V5 "
-                  "learns t and u for whatever trees it has.", ""]
+                  "Both use the same models and the same learned t and u, so differences come only from "
+                  "the system: the real MQTT round trips, the alert and summary messages, and the device's "
+                  "own float32 arithmetic.", ""]
     if off is not None:
         rows = [[v, f"{on.loc[v, 'macro_f1']:.3f}" if on is not None else "–", f"{r.macro_f1:.3f}",
                  f"{r.pct_no_answer:.0f}%", f"{r.pct_failed_offloads:.0f}%",

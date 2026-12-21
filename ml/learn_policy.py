@@ -42,10 +42,11 @@ LAMS = [0, 100, 250, 500, 1000, 1500, 2500, 4000, 8000, 20000]
 GRID = np.round(np.arange(0.0, 1.0001, 0.01), 2)     # same grid as train.py
 
 
-def learn_tu(p: pd.DataFrame, lam: float) -> tuple[float, float]:
+def learn_tu(p: pd.DataFrame, lam: float, with_cost: bool = False) -> tuple:
     """The (t, u) with the lowest energy + lam x error rate on the windows in p
     (train.py's grid search, same order and tie-breaking; the costs are computed with
-    arrays, one row of u at a time, so it runs fast)."""
+    arrays, one row of u at a time, so it runs fast). with_cost: also return that cost
+    (mJ per window), the training-only score ml/model_study.py chooses a setup by."""
     y = p["label"].to_numpy()
     c1, c2, lap_pred = p["tree1"].to_numpy(), p["tree2"].to_numpy(), p["rf16"].to_numpy()
     conf1, conf2 = p["tree1_conf"].to_numpy(), p["tree2_conf"].to_numpy()
@@ -60,20 +61,23 @@ def learn_tu(p: pd.DataFrame, lam: float) -> tuple[float, float]:
         for u, c in zip(GRID, cost):
             if best is None or c < best[0] - 1e-9:
                 best = (c, t, u)
+    if with_cost:
+        return float(best[1]), float(best[2]), float(best[0])
     return float(best[1]), float(best[2])
 
 
 def learn_and_apply(df: pd.DataFrame, col: str, outer: pd.DataFrame,
-                    seed: int = 0) -> tuple[dict, pd.DataFrame]:
-    """V5 results for every lam: {lam: results table}, plus the learned t and u per group."""
+                    seed: int = 0, setup: models.Setup = models.TODAY) -> tuple[dict, pd.DataFrame]:
+    """V5 results for every lam: {lam: results table}, plus the learned t and u per group
+    (and inner_cost: the cost they reach on the training groups' honest answers)."""
     v5 = {lam: [] for lam in LAMS}
     learned = []
     for g in sorted(df[col].unique()):
-        inner = R.predict_folds(df[df[col] != g], col, seed, rf12=False)   # 1. honest answers
+        inner = R.predict_folds(df[df[col] != g], col, seed, rf12=False, setup=setup)   # 1. honest answers
         test = outer[outer["group"] == g]
         for lam in LAMS:
-            t, u = learn_tu(inner, lam)                                     # 2. learn t and u
-            learned.append({"test_group": g, "lam": lam, "t": t, "u": u})
+            t, u, cost = learn_tu(inner, lam, with_cost=True)                          # 2. learn t and u
+            learned.append({"test_group": g, "lam": lam, "t": t, "u": u, "inner_cost": cost})
             v5[lam].append(R.run_version(test, 5, t, u))                    # 3. apply
     return {lam: pd.concat(t, ignore_index=True) for lam, t in v5.items()}, pd.DataFrame(learned)
 
@@ -106,11 +110,13 @@ def beaten_by_fixed(c: pd.DataFrame) -> list:
     return out
 
 
-def run_once(df: pd.DataFrame, col: str, lam: float, seed: int = 0) -> dict:
+def run_once(df: pd.DataFrame, col: str, lam: float, seed: int = 0,
+             setup: models.Setup = models.TODAY) -> dict:
     """One full Phase 4 run on one split. Returns the results table (V5 at lam), the
-    scores, the per-group F1, the curves and the learned t and u."""
-    outer = R.predict_folds(df, col, seed)
-    v5, learned = learn_and_apply(df, col, outer, seed)
+    scores, the per-group F1, the curves and the learned t and u.
+    setup: which numbers and models (default: today's, see models.py)."""
+    outer = R.predict_folds(df, col, seed, setup=setup)
+    v5, learned = learn_and_apply(df, col, outer, seed, setup)
     r = pd.concat([R.versions(outer), v5[lam]], ignore_index=True)
     return {"results": r, "scores": S.score(r), "by_group": S.score_by_group(r),
             "curves": curves(outer, v5), "learned": learned}
@@ -118,17 +124,26 @@ def run_once(df: pd.DataFrame, col: str, lam: float, seed: int = 0) -> dict:
 
 def export_for_device(df: pd.DataFrame, col: str, lam: float, out_dir, note: str = "") -> tuple[float, float]:
     """Train tree 1 and tree 2 on ALL the data, learn t and u (honest answers from the
-    test groups), and write the device files with Danish's laptop/device_export.py:
-    model_step1.h, model_step2.h, thresholds.h and thresholds.json, all into out_dir."""
+    test groups), and write everything the board and the laptop run into out_dir:
+      model_step1.h, model_step2.h  the boosted trees for the chip (ml/export_boost.py; the same
+                                    model1_predict / model2_predict the firmware calls)
+      thresholds.h                  t and u for the chip
+      tree1, tree2, rf12, rf16 .joblib and thresholds.json
+                                    the same models for fog_server.py and sim_device.py (--models)"""
+    import joblib
+
     from common import ACC_FEATURES, FEATURES
-    from device_export import export_device
+    from export_boost import export_device
 
     t, u = learn_tu(R.predict_folds(df, col, rf12=False), lam)
-    tree1 = models.tree1().fit(df[ACC_FEATURES].values, df["label"].values)
-    tree2 = models.tree2().fit(df[FEATURES].values, df["label"].values)
+    X12, X16, y = df[ACC_FEATURES].values, df[FEATURES].values, df["label"].values
+    tree1, tree2 = models.tree1().fit(X12, y), models.tree2().fit(X16, y)
     out_dir.mkdir(parents=True, exist_ok=True)
     export_device(tree1, tree2, t, u, firmware_dir=str(out_dir), models_dir=str(out_dir),
                   note=note or f"Learned by ml/ with lam = {lam:.0f} mJ per mistake.")
+    for name, m in (("tree1", tree1), ("tree2", tree2),
+                    ("rf12", models.forest().fit(X12, y)), ("rf16", models.forest().fit(X16, y))):
+        joblib.dump(m, out_dir / f"{name}.joblib")
     return t, u
 
 
