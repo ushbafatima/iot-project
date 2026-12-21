@@ -125,7 +125,7 @@ def run_once(df: pd.DataFrame, col: str, lam: float, seed: int = 0,
 def export_for_device(df: pd.DataFrame, col: str, lam: float, out_dir, note: str = "") -> tuple[float, float]:
     """Train tree 1 and tree 2 on ALL the data, learn t and u (honest answers from the
     test groups), and write everything the board and the laptop run into out_dir:
-      model_step1.h, model_step2.h  the boosted trees for the chip (ml/export_boost.py; the same
+      model_step1.h, model_step2.h  the boosted trees for the chip (laptop/device_export.py; the same
                                     model1_predict / model2_predict the firmware calls)
       thresholds.h                  t and u for the chip
       tree1, tree2, rf12, rf16 .joblib and thresholds.json
@@ -133,7 +133,7 @@ def export_for_device(df: pd.DataFrame, col: str, lam: float, out_dir, note: str
     import joblib
 
     from common import ACC_FEATURES, FEATURES
-    from export_boost import export_device
+    from device_export import export_device
 
     t, u = learn_tu(R.predict_folds(df, col, rf12=False), lam)
     X12, X16, y = df[ACC_FEATURES].values, df[FEATURES].values, df["label"].values

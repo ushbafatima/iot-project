@@ -1,4 +1,4 @@
-"""export_boost.py: the C file the chip runs gives the same answers as the trained model."""
+"""laptop/device_export.py: the C file the chip runs gives the same answers as the trained model."""
 import shutil
 import subprocess
 from pathlib import Path
@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import export_boost as X
+import device_export as X
 import models
 
 AVR_GCC = next(iter(Path.home().glob(
@@ -52,3 +52,21 @@ def test_both_headers_compile_together(tmp_path):
     r = subprocess.run([str(AVR_GCC), "-std=c99", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
                         "-I", str(tmp_path), str(tmp_path / "t.c")], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_ml_and_train_py_use_the_same_model_settings():
+    """One source of truth: ml/ takes the ladder's models from laptop/model_settings.py, the
+    file train.py uses, and train.py defines no models of its own."""
+    import model_settings
+    assert models.TODAY.tree1 is model_settings.tree1
+    assert models.TODAY.tree2 is model_settings.tree2
+    assert models.TODAY.laptop is model_settings.forest
+    train_py = (Path(model_settings.__file__).parent / "train.py").read_text()
+    assert "Classifier(" not in train_py
+
+
+def test_single_trees_are_refused():
+    """The firmware expects the boosted-tree arrays: an old single tree must not be written."""
+    X_, y = data(3)
+    with pytest.raises(TypeError):
+        X.tables(models.single_tree1(0).fit(X_, y))
