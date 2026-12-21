@@ -164,7 +164,7 @@ Each phase ends with a check. **We don't start the next phase until the check pa
 | File | Status |
 |---|---|
 | `firmware/fan_monitor/*` | **Done:** status every window removed, `fan/alert` and `fan/summary` added, V1–V5 with learned t and u (`thresholds.h`) used by V5, the mic listens 0.25 s (`MIC_N` 1000) |
-| `laptop/train.py` | Trains the models and **learns t and u**. Its printed results use the same data it picked the cutoffs on, so they're a bit too optimistic: **quick checks only**. The report numbers come from the Phase 1–4 evaluation on unseen data. **Still open:** add `class_weight="balanced"` to tree 1, tree 2 and both forests |
+| `laptop/train.py` | Trains the models and **learns t and u**. Its printed results use the same data it picked the cutoffs on, so they're a bit too optimistic: **quick checks only**. The report numbers come from the Phase 1–4 evaluation on unseen data. Uses `class_weight="balanced"` on every model, like `ml/` |
 | `laptop/ladder.py`, `laptop/energy_model.py`, `laptop/device_export.py` | The ladder logic (`route`), the energy estimates and the writer of the device files, shared by `train.py` and the `ml/` code |
 | `laptop/sim_signals.py`, `sim_features.py`, `generate_data.py`, `sim_device.py` | Simulated fans, for testing the code without hardware. **Not** used for the report results |
 | `laptop/record.py` | Records fan data in Phase 5b |

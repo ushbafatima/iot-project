@@ -16,7 +16,7 @@ What it does:
   4. Writes   results/<dataset>/RESULTS.md  with every table, check and graph (kept in git,
               so the group can read the results without the data)
   5. Exports  the device files (tree 1, tree 2, learned t and u) trained on ALL the data, with
-              Danish's laptop/device_export.py, into ml/device_files/<dataset>/ (not in git;
+              Danish's laptop/device_export.py, into ml/esp32_export/<dataset>/ (not in git;
               firmware/ is never touched)
 
 What changes between repeats:
@@ -141,7 +141,7 @@ def main():
     learned.to_csv(data_res / "repeats_learned_t_u.csv", index=False)
     rep["per_fault"].to_csv(data_res / "repeats_per_fault_f1.csv", index=False)
 
-    dev_dir = ML_DIR / "device_files" / ds.name
+    dev_dir = ML_DIR / "esp32_export" / ds.name
     print(f"\nDevice files: training on all the data and writing to {dev_dir}...", flush=True)
     t, u = L.export_for_device(ds.load(0), ds.tests["main"][0], LAM, dev_dir,
                                note=f"{ds.name}, lam {LAM:.0f}, made by ml/run_all.py.")

@@ -1,0 +1,1 @@
+normal:15,imbalance:40,normal:15,misalignment:40,normal:15

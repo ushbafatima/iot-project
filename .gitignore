@@ -17,4 +17,4 @@ laptop/results.png
 venv/
 
 # device files made by ml/run_all.py (rebuild with that command)
-ml/device_files/
+ml/esp32_export/

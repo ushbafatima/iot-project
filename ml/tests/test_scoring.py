@@ -83,3 +83,51 @@ def test_checks_per_charge_and_extra_wait_match_hand_calculation():
 def test_extra_wait_needs_the_time_column():
     s = S.score(tiny_table())
     assert "extra_ms" not in s.columns and "checks_per_charge" in s.columns
+
+
+def test_simulation_logs_count_no_answer_as_wrong():
+    import score_sim
+    logs = pd.DataFrame({"id": [1, 2, 3, 4], "version": 2, "step": 3, "cls": [0, -1, 1, -1],
+                         "conf": 0.9, "t": 0.8, "u": 0.8, "mJ": [375.0, 1300.0, 375.0, 1300.0],
+                         "ms": [1200, 3050, 1200, 3050], "msgs": 1, "fail": [0, 1, 0, 1],
+                         "truth": [0, 0, 1, 1]})
+    s = score_sim.score_logs(logs).loc["V2"]
+    # each class: 1 right, 1 "no answer" -> recall 1/2, precision 1 -> F1 2/3
+    assert s["macro_f1"] == pytest.approx(2 / 3)
+    assert s["pct_no_answer"] == 50 and s["pct_failed_offloads"] == 50
+    assert s["mJ_per_window"] == pytest.approx(837.5)
+
+
+def sim_log(step, fail):
+    """A tiny virtual ESP32 log: one row per window with the given step and fail flags."""
+    n = len(step)
+    return pd.DataFrame({"id": range(n), "version": 5, "step": step, "cls": 0, "conf": 0.9, "t": 0.9,
+                         "u": 0.9, "mJ": 300.0, "ms": 1200, "msgs": 0, "fail": fail, "truth": 0})
+
+
+def test_simulation_refuses_an_offline_run_where_the_laptop_answered():
+    import run_sim
+    run_sim.check_run("offline", sim_log([1, 2, 2], [0, 1, 1]))           # no answers: fine
+    with pytest.raises(SystemExit, match="another fog_server"):
+        run_sim.check_run("offline", sim_log([1, 3, 2], [0, 0, 1]))       # window 2 got an answer
+
+
+def test_simulation_refuses_an_online_run_with_failed_offloads():
+    import run_sim
+    run_sim.check_run("online", sim_log([1, 3, 2], [0, 0, 0]))            # every offload answered: fine
+    with pytest.raises(SystemExit, match="got no answer"):
+        run_sim.check_run("online", sim_log([1, 2, 3], [0, 1, 0]))
+
+
+def test_fault_story_scoring_matches_hand_calculation():
+    import score_sim
+    # 12 windows of 1 s: normal 4, imbalance 5, normal 3
+    truth = [0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0]
+    alert = [-1, -1, 0, -1, -1, -1, 1, -1, -1, -1, 2, -1]   # normal found, imbalance found, then a false alarm
+    logs = pd.DataFrame({"id": range(12), "version": 5, "step": 1, "cls": 0, "conf": 0.9, "t": 0.9, "u": 0.9,
+                         "mJ": 225.0, "ms": 1000, "msgs": 0, "fail": 0, "truth": truth, "alert": alert})
+    s = score_sim.score_story(logs).loc["V5"]
+    assert s["parts"] == 3 and s["detected"] == 2 and s["missed"] == 1       # the last normal part: no alert
+    assert s["detect_s_mean"] == pytest.approx(3.0)                         # both found on their 3rd window
+    assert s["false_alarms"] == 1 and s["wrong_alerts"] == 0
+    assert s["normal_windows"] == 7 and s["minutes"] == pytest.approx(12 / 60)

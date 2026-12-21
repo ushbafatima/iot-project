@@ -1,6 +1,6 @@
 # Software proof on MaFaulDa: results
 
-Made by `python ml/run_all.py` on 2026-12-21 (9 min). Don't edit by hand: run it again instead.
+Made by `python ml/run_all.py` on 2026-12-21 (5 min). Don't edit by hand: run it again instead.
 
 - **Main test:** groups cover the whole speed range, recordings never seen. Train on all test groups but one, test on that one, every group once. Repeated **10 times** with different splits and model randomness. Numbers are **mean ± standard deviation** over the repeats.
 - **Energy:** estimated from the part specs (`laptop/energy_model.py`), not measured.
@@ -85,7 +85,7 @@ How many checks (1 s windows) one charge of a 2,000 mAh battery at 3.7 V pays fo
 
 ## Device files
 
-Tree 1, tree 2 and t = 0.90, u = 0.99, learned on all the data and written by Danish's `laptop/device_export.py` into `ml/device_files/mafaulda/` (not in git: run this command to make them).
+Tree 1, tree 2 and t = 0.90, u = 0.99, learned on all the data and written by Danish's `laptop/device_export.py` into `ml/esp32_export/mafaulda/` (not in git: run this command to make them).
 
 ## Hard test (run once, reported, not judged)
 
