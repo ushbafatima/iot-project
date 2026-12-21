@@ -96,3 +96,24 @@ def test_simulation_logs_count_no_answer_as_wrong():
     assert s["macro_f1"] == pytest.approx(2 / 3)
     assert s["pct_no_answer"] == 50 and s["pct_failed_offloads"] == 50
     assert s["mJ_per_window"] == pytest.approx(837.5)
+
+
+def sim_log(step, fail):
+    """A tiny virtual ESP32 log: one row per window with the given step and fail flags."""
+    n = len(step)
+    return pd.DataFrame({"id": range(n), "version": 5, "step": step, "cls": 0, "conf": 0.9, "t": 0.9,
+                         "u": 0.9, "mJ": 300.0, "ms": 1200, "msgs": 0, "fail": fail, "truth": 0})
+
+
+def test_simulation_refuses_an_offline_run_where_the_laptop_answered():
+    import run_sim
+    run_sim.check_run("offline", sim_log([1, 2, 2], [0, 1, 1]))           # no answers: fine
+    with pytest.raises(SystemExit, match="another fog_server"):
+        run_sim.check_run("offline", sim_log([1, 3, 2], [0, 0, 1]))       # window 2 got an answer
+
+
+def test_simulation_refuses_an_online_run_with_failed_offloads():
+    import run_sim
+    run_sim.check_run("online", sim_log([1, 3, 2], [0, 0, 0]))            # every offload answered: fine
+    with pytest.raises(SystemExit, match="got no answer"):
+        run_sim.check_run("online", sim_log([1, 2, 3], [0, 1, 0]))

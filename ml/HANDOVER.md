@@ -14,6 +14,9 @@ Where the software proof stands, and what to do next to run it on the fan.
   - every version takes the same path as `ladder.route`
   - the t and u search gives exactly the same t and u as `train.py`'s search
 
+- **The full-system simulation runs in one command:** `python ml/run_sim.py` (needs Mosquitto). It uses your replay mode: the virtual ESP32 plays unseen MaFaulDa windows over MQTT, first with the laptop online, then offline. Results in `results/mafaulda/SIMULATION.md`.
+- **One fix in your `laptop/sim_device.py`:** when the laptop doesn't answer, the simulation now charges the full 2 s the radio waits, like `net.h` does. Before, it charged the normal 0.15 s, so every failed offload was about 925 mJ too cheap, and an outage looked almost free.
+
 ## 2. What you need to do
 
 ### Who does what (one job per tool)
@@ -75,6 +78,8 @@ python train.py --data "data/rec_*.csv"
 |---|---|
 | `ml/run_all.py` | The one command (all phases, repeats, device files) |
 | `ml/report.py` | Writes `RESULTS.md` and its graphs |
+| `ml/run_sim.py` | The full-system simulation (your replay mode, online and offline) in one command |
+| `ml/score_sim.py` | Scores the virtual ESP32's logs |
 | `ml/datasets.py` | MaFaulDa and fan recordings: labels, test groups, file checks |
 | `ml/models.py` | The model settings (tree 1, tree 2, both forests) |
 | `ml/run_ladder.py` | V1–V4 on test windows, using `ladder.route` |
