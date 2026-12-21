@@ -13,6 +13,8 @@ What it does:
   2. Phase 2  the "can the ladder work" check
   3. Phase 4  every version (V1-V5, plus the V2MIC reference) on the main test, repeated so
               every number has an error bar. Other tests (MaFaulDa's hard test) run once.
+              Also scored as the alerts a person sees (the chip's own 3-in-a-row rule, on
+              long streams of the test recordings; ml/alert_score.py)
   4. Writes   results/<dataset>/RESULTS.md  with every table, check and graph (kept in git,
               so the group can read the results without the data)
   5. Exports  the device files (tree 1, tree 2, learned t and u) trained on ALL the data, with
@@ -35,6 +37,7 @@ from pathlib import Path
 import pandas as pd
 
 from paths import ML_DIR, ROOT, report_dir, results_dir
+import alert_score as A
 import check_unsure as C
 import datasets
 import learn_policy as L
@@ -69,12 +72,13 @@ def phase1(ds, force):
 
 def phase4_repeats(ds, n):
     """The main test, n times. Returns a dict of tables, one row per repeat (or per window)."""
-    scores, curves, checks, beaten, learned, per_fault, mistakes = [], [], [], [], [], [], []
+    scores, curves, checks, beaten, learned, per_fault, mistakes, alerts = [], [], [], [], [], [], [], []
     first = None
     for seed in range(n):
         t0 = time.time()
         print(f"\nPhase 4, main test, repeat {seed + 1}/{n}...", flush=True)
-        run = L.run_once(ds.load(seed), ds.tests["main"][0], LAM, seed)
+        df = ds.load(seed)
+        run = L.run_once(df, ds.tests["main"][0], LAM, seed)
         if seed == 0:
             first = run
         scores.append(run["scores"].reset_index().assign(repeat=seed))
@@ -85,6 +89,7 @@ def phase4_repeats(ds, n):
         per_fault.append(S.per_fault_f1(r, labels).rename_axis("version").reset_index()
                          .melt(id_vars="version", var_name="label", value_name="f1").assign(repeat=seed))
         mistakes.append(r[r["version"].isin(Rep.CONFUSION_VERSIONS)][["version", "true", "pred"]])
+        alerts.append(A.score(r, df, seed).assign(repeat=seed))
         for claim, result, why in S.checks(run["scores"], L.fixed_part(run["curves"])):
             checks.append({"repeat": seed, "claim": claim, "result": result, "why": why})
         v5 = [b for b in L.beaten_by_fixed(run["curves"]) if b[0] == LAM][0]
@@ -99,7 +104,8 @@ def phase4_repeats(ds, n):
             "checks": pd.DataFrame(checks), "beaten": pd.DataFrame(beaten),
             "learned": pd.concat(learned, ignore_index=True),
             "per_fault": pd.concat(per_fault, ignore_index=True),
-            "mistakes": pd.concat(mistakes, ignore_index=True), "first": first}
+            "mistakes": pd.concat(mistakes, ignore_index=True),
+            "alerts": pd.concat(alerts, ignore_index=True), "first": first}
 
 
 def main():
@@ -140,6 +146,7 @@ def main():
     checks.to_csv(data_res / "repeats_checks.csv", index=False)
     learned.to_csv(data_res / "repeats_learned_t_u.csv", index=False)
     rep["per_fault"].to_csv(data_res / "repeats_per_fault_f1.csv", index=False)
+    rep["alerts"].to_csv(data_res / "repeats_alerts.csv", index=False)
 
     dev_dir = ML_DIR / "esp32_export" / ds.name
     print(f"\nDevice files: training on all the data and writing to {dev_dir}...", flush=True)
