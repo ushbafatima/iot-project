@@ -101,6 +101,7 @@ python ml/check_hardware.py --logs laptop/logs/hw --dataset fan
 | `ml/report.py` | Writes `RESULTS.md` and its graphs |
 | `ml/run_sim.py` | The full-system simulation (your replay mode, online and offline) in one command |
 | `ml/score_sim.py` | Scores the virtual ESP32's logs |
+| `ml/build_viewer.py` | The simulation viewer: `results/mafaulda/simulation_viewer.html` |
 | `ml/check_hardware.py` | Success claim 5: board vs software, PASS / FAIL (`HARDWARE.md`) |
 | `ml/datasets.py` | MaFaulDa and fan recordings: labels, test groups, file checks |
 | `ml/models.py` | The model settings (tree 1, tree 2, both forests) |

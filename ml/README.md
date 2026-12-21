@@ -31,6 +31,22 @@ Danish's virtual ESP32 (`laptop/sim_device.py --replay`) plays real MaFaulDa win
 
 It checks itself: if an offload gets an answer during the offline run, another fog server is running, and it stops with an error. It's a check of the **system**, not a new accuracy result: the numbers to quote stay in `RESULTS.md`.
 
+### See it: the simulation viewer
+
+```powershell
+python ml/build_viewer.py          # after run_sim.py; takes about a minute
+```
+
+Writes `results/mafaulda/simulation_viewer.html`: one page that opens in any browser, with no internet needed (only the fonts come from the web). It's made only from files that already exist (the simulation logs, the real MaFaulDa windows and the replay models), so nothing is run again and nothing is made up. It's written for someone who has never seen the project:
+
+- **A sentence for every second**, in plain words: what the fan really has, what the chip guessed and how sure it was, whether it listened or asked the laptop, right or wrong, and the battery it used.
+- **The system diagram:** the virtual fan (the real recording, its fault and shaft speed), the two sensors, the chip's two steps with their "sure enough" lines, the Wi-Fi messages to the laptop and the alerts to the dashboard.
+- **What the sensors recorded, the 16 numbers, the Wi-Fi messages** (the real MQTT messages) and the battery used that second.
+- **Five ways to decide on the same recording:** a timeline of every second for V1–V5, with a live scoreboard and, at the end of a fan story, how fast each one noticed the faults.
+- The report numbers stay in `RESULTS.md` and `SIMULATION.md`; this page is the simulation itself.
+- A link can open a given moment, for a presentation: `simulation_viewer.html#run=story0&v=V5&w=16` (`run` is `story0`–`story4`, `online` or `offline`; `w` counts from 1).
+- It checks itself: every log row is matched to the window it played, and tree 1's confidence and the laptop's answer are recomputed and compared with the logs. If anything disagrees, it stops.
+
 ## Does the hardware match the software? (success claim 5)
 
 ```powershell
@@ -84,6 +100,7 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 | `run_all.py` | 1–4, 5c | The one command: runs every phase with repeats, then hands the tables to `report.py` |
 | `run_sim.py` | – | The full-system simulation in one command (see above): starts the laptop side, runs the virtual ESP32, writes `SIMULATION.md` |
 | `score_sim.py` | – | Scores the virtual ESP32's own logs; a window with no answer counts as wrong |
+| `build_viewer.py` | – | Builds `simulation_viewer.html` from the saved logs and results (page layout in `viewer/template.html`) |
 | `check_hardware.py` | 5d | Success claim 5: scores the board's summaries and compares V5 with the software's prediction (PASS / FAIL), writes `HARDWARE.md` |
 | `report.py` | 4 | Writes `results/<dataset>/RESULTS.md` and its graphs (main graph, confusion, battery table). Only writes; computes nothing new |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |

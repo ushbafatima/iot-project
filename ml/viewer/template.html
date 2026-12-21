@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn to Offload simulation</title>
+<meta name="claude:search" content="A black and white simulation screen for a fan health monitor: a real fan recording plays into a simulated chip that checks the vibration, listens only when unsure and asks a laptop over Wi-Fi only when still unsure. You play, pause and scrub through seconds and switch between five versions, watching the decision, messages and battery use. It looks like a clean technical schematic above a timeline and a scoreboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#111;--ink2:#6b6b6b;--line:#e2e2e2;--mid:#c4c4c4;--g1:#84b9f3;--g2:#257de0;--g3:#0f4a96;--acc:#f47230;--good:#008a17;--bad:#dc3c3d;--f0:#f1f1f1;--f1:#cfcfcf;--f2:#7a7a7a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.wrap{max-width:1360px;margin:0 auto;padding:0 max(2.5vw,16px)}
+header{border-bottom:1px solid var(--ink);padding:14px 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.bar .grow{flex:1 1 auto}
+h1{font-size:20px;font-weight:700;margin:0;white-space:nowrap;letter-spacing:-.01em}
+.sub{color:var(--ink2);margin:6px 0 0;font-size:14px}
+select,button{font:inherit;font-size:15px;min-height:40px;border:1px solid var(--ink);border-radius:0;background:var(--bg);color:var(--ink);padding:0 12px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.seg{display:inline-flex;border:1px solid var(--ink)}
+.seg button{border:0;min-width:46px}
+.seg button+button{border-left:1px solid var(--ink)}
+.seg button[aria-pressed=true],#play{background:var(--ink);color:var(--bg)}
+#play{min-width:88px;font-weight:600}
+.hud{display:flex;flex-wrap:wrap;gap:6px 24px;align-items:center;margin-top:12px;font-size:13.5px}
+.hud input{flex:1 1 240px;accent-color:var(--ink);min-height:28px}
+.hud b{font-weight:600;font-variant-numeric:tabular-nums}
+.hud span.l{color:var(--ink2)}
+#hW,#hE,#hL{display:inline-block}#hW{min-width:4.8em}#hE{min-width:3.8em}#hL{min-width:1.8em}#hV{flex:0 0 250px;white-space:nowrap}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.flow div{padding:12px 14px 12px 0;border-right:1px solid var(--line);margin-right:14px}
+.flow div:last-child{border-right:0}
+.flow small{display:block;color:var(--ink2);font-size:12px}
+.flow b{display:block;font-size:17px;font-weight:600;margin-top:2px}
+.flow span{display:block;font-size:12.5px;color:var(--ink2);font-variant-numeric:tabular-nums}
+.flow .ok b{color:var(--good)}.flow .no b{color:var(--bad)}
+.flow .skip{color:var(--mid)}
+svg text.ok-t{fill:var(--good)}svg text.no-t{fill:var(--bad)}
+#nAns.right .box{fill:#eaf6ec;stroke:var(--good);stroke-width:2.5}#nAns.wrong .box{fill:#fdeceb;stroke:var(--bad);stroke-width:2.5}
+.flow div.ok,.flow div.no{padding-left:12px;border-left:4px solid}
+.flow div.ok{background:#eaf6ec;border-left-color:var(--good)}.flow div.no{background:#fdeceb;border-left-color:var(--bad)}.flow .skip b,.flow .skip span{color:var(--mid)}
+@media(max-width:800px){.flow{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fig{border-bottom:1px solid var(--line);overflow-x:auto}
+.fig svg{display:block;width:100%;min-width:900px;height:auto}
+svg text{fill:var(--ink);font-family:Inter,system-ui,sans-serif}
+.box{fill:var(--bg);stroke:var(--ink);stroke-width:1.2}
+.node.off .box{stroke:var(--mid)}
+.node.act .box{stroke:var(--g2);stroke-width:2}
+.node.off text{fill:var(--mid)}
+.node.off path,.node.off line{opacity:.35}
+.wire{stroke:var(--mid);stroke-width:1.2;fill:none}
+.wire.on{stroke:var(--g2);stroke-width:2.2}
+.wire.al.on{stroke:var(--acc)}
+.wire.fail{stroke:var(--ink);stroke-dasharray:4 4}
+.th{font-size:14px;font-weight:600}.ts{font-size:12px;fill:var(--ink2)}.tv{font-size:19px;font-weight:600}
+.row3{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) minmax(0,1fr);border-bottom:1px solid var(--line)}
+.row3>section{padding:14px 20px 16px 0}
+.row3>section+section{padding-left:20px;border-left:1px solid var(--line)}
+@media(max-width:1000px){.row3{grid-template-columns:minmax(0,1fr)}.row3>section+section{border-left:0;padding-left:0;border-top:1px solid var(--line)}}
+h2{font-size:13px;font-weight:600;margin:0 0 10px}
+canvas{display:block;width:100%}
+.feat{display:grid;grid-template-columns:5em minmax(0,1fr);gap:8px;align-items:center;font-size:12px;height:15px;color:var(--ink2)}
+.feat .b{position:relative;height:7px;background:var(--f0)}
+.feat .b i{position:absolute;top:0;bottom:0;background:var(--g1)}
+.feat .b::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;border-left:1px solid var(--ink2)}
+.feat.sent{color:var(--ink)}.feat.sent .b i{background:var(--g3)}
+.feat.dim{opacity:.3}
+.grp{font-size:11.5px;color:var(--ink2);margin:6px 0 2px;border-bottom:1px solid var(--line)}
+.log{font:12px/1.6 ui-monospace,"Cascadia Mono",Consolas,monospace;height:154px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;border-left:2px solid var(--acc);padding-left:10px}
+.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log .old{color:var(--ink2)}
+.ebar{display:flex;height:10px;margin:14px 0 8px;background:var(--f0)}
+.ebar i{display:block;height:100%}
+.hatch{background:repeating-linear-gradient(45deg,var(--ink) 0 1.5px,transparent 1.5px 4px)!important;outline:1px solid var(--ink);outline-offset:-1px}
+.elist{min-height:96px;align-content:start;display:grid;grid-template-columns:12px 1fr auto;gap:2px 8px;font-size:12px;align-items:center}
+.elist b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+.sw{display:inline-block;width:12px;height:8px}
+.row2{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr)}
+.row2>section{padding:14px 20px 20px 0}
+.row2>section+section{padding-left:20px;border-left:1px solid var(--line)}
+@media(max-width:1000px){.row2{grid-template-columns:minmax(0,1fr)}.row2>section+section{border-left:0;padding-left:0;border-top:1px solid var(--line)}}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--ink2);margin-bottom:8px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-weight:500;color:var(--ink2);font-size:12px;border-bottom-color:var(--ink)}
+tr.me td{font-weight:700}
+.mini{display:inline-block;height:7px;vertical-align:middle;margin-right:6px;background:var(--g2)}
+#final{display:none;margin-top:18px}
+#final.show{display:block}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12.5px;padding:7px 9px;max-width:240px;display:none;z-index:9;line-height:1.4}
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="bar">
+    <h1>Learn to Offload — simulation</h1>
+    <span class="grow"></span>
+    <select id="sc" aria-label="Recording"></select>
+    <div class="seg" id="vers" role="group" aria-label="Version"></div>
+    <button id="prev" type="button" aria-label="Previous second">←</button>
+    <button id="play" type="button">Play</button>
+    <button id="next" type="button" aria-label="Next second">→</button>
+    <select id="spd" aria-label="Speed">
+      <option value="0.7">0.7×</option>
+      <option value="2" selected>2×</option>
+      <option value="8">8×</option>
+      <option value="30">30×</option>
+    </select>
+  </div>
+  <p class="sub">A real fan recording plays into the chip on the fan. Each second it checks the vibration, listens only if unsure, and asks the laptop only if still unsure.</p>
+  <div class="hud">
+    <input type="range" id="pos" min="0" max="1" value="0" aria-label="Second">
+    <span><span class="l">second</span> <b id="hW">–</b></span>
+    <span><span class="l">battery used</span> <b id="hE">–</b></span>
+    <span><span class="l">laptop</span> <b id="hL">–</b></span>
+    <span id="hV"></span>
+  </div>
+</header>
+
+<div class="flow" id="flow" aria-live="polite"></div>
+
+<div class="fig">
+  <svg viewBox="0 0 1200 450" role="img" aria-label="Fan, sensors, chip, Wi-Fi, laptop and dashboard">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="context-stroke"/></marker></defs>
+
+    <circle cx="110" cy="210" r="78" fill="none" stroke="var(--ink)" stroke-width="1.2"/>
+    <g id="blades" transform="rotate(0 110 210)">
+      <path d="M110 210 C 98 176, 102 152, 114 142 C 126 158, 124 186, 110 210Z" fill="var(--ink)"/>
+      <path d="M110 210 C 98 176, 102 152, 114 142 C 126 158, 124 186, 110 210Z" fill="var(--ink)" transform="rotate(120 110 210)"/>
+      <path d="M110 210 C 98 176, 102 152, 114 142 C 126 158, 124 186, 110 210Z" fill="var(--ink)" transform="rotate(240 110 210)"/>
+    </g>
+    <circle cx="110" cy="210" r="10" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>
+    <text x="110" y="318" text-anchor="middle" class="th">Fan</text>
+    <text x="110" y="338" text-anchor="middle" class="ts" id="fanRec">–</text>
+    <text x="110" y="356" text-anchor="middle" class="ts" id="fanSpd">–</text>
+
+    <path class="wire on" d="M188 186 L248 160" marker-end="url(#ar)"/>
+    <path class="wire" id="wMicIn" d="M188 236 L248 300" marker-end="url(#ar)"/>
+    <g id="nMpu" class="node">
+      <rect class="box" x="250" y="96" width="190" height="118"/>
+      <text x="266" y="122" class="th">Vibration sensor</text>
+      <text x="266" y="140" class="ts">MPU6050 · 1 s</text>
+      <path id="vibMini" d="" fill="none" stroke="var(--ink)" stroke-width="1"/>
+    </g>
+    <g id="nMic" class="node">
+      <rect class="box" x="250" y="252" width="190" height="118"/>
+      <text x="266" y="278" class="th">Microphone</text>
+      <text x="266" y="296" class="ts" id="micSub">MAX4466 · 0.25 s</text>
+      <path id="micMini" d="" fill="var(--ink)" stroke="none"/>
+    </g>
+    <path class="wire on" d="M440 155 L504 124" marker-end="url(#ar)"/>
+    <path class="wire" id="wMic" d="M440 311 L504 242" marker-end="url(#ar)"/>
+
+    <rect x="490" y="30" width="300" height="400" fill="none" stroke="var(--ink)" stroke-width="2"/>
+    <text x="506" y="56" class="th">Chip on the fan (ESP32)</text>
+    <g id="nS1" class="node">
+      <rect class="box" x="506" y="72" width="268" height="104"/>
+      <text x="522" y="96" class="th">1 · Check the vibration</text>
+      <text x="522" y="118" class="ts" id="s1Out">–</text>
+      <rect x="522" y="128" width="236" height="8" fill="var(--f0)"/>
+      <rect x="522" y="128" width="0" height="8" fill="var(--g2)" id="s1Bar"/>
+      <line x1="0" x2="0" y1="122" y2="142" stroke="var(--ink)" stroke-width="2" id="s1T"/>
+      <text x="522" y="162" class="ts" id="s1Rule">–</text>
+    </g>
+    <path class="wire" id="wS12" d="M640 176 L640 188" marker-end="url(#ar)"/>
+    <g id="nS2" class="node">
+      <rect class="box" x="506" y="190" width="268" height="104"/>
+      <text x="522" y="214" class="th">2 · Listen too</text>
+      <text x="522" y="236" class="ts" id="s2Out">–</text>
+      <rect x="522" y="246" width="236" height="8" fill="var(--f0)"/>
+      <rect x="522" y="246" width="0" height="8" fill="var(--g2)" id="s2Bar"/>
+      <line x1="0" x2="0" y1="240" y2="260" stroke="var(--ink)" stroke-width="2" id="s2U"/>
+      <text x="522" y="280" class="ts" id="s2Rule">–</text>
+    </g>
+    <g id="nAns" class="node">
+      <rect class="box" x="506" y="308" width="268" height="106"/>
+      <text x="522" y="332" class="ts">answer</text>
+      <text x="522" y="360" class="tv" id="ans">–</text>
+      <text x="522" y="384" class="ts" id="ansOk">–</text>
+      <text x="522" y="402" class="ts" id="ansE">–</text>
+    </g>
+
+    <path class="wire" id="wUp" d="M790 214 L840 214" marker-end="url(#ar)"/>
+    <path class="wire" id="wDown" d="M840 248 L792 248" marker-end="url(#ar)"/>
+    <path class="wire al" id="wAl" d="M790 372 L856 276" marker-end="url(#ar)"/>
+    <text x="815" y="206" text-anchor="middle" class="ts">ask</text>
+    <text x="815" y="266" text-anchor="middle" class="ts">reply</text>
+    <text x="832" y="356" class="ts">alert</text>
+    <g id="nNet" class="node">
+      <circle class="box" cx="900" cy="231" r="58"/>
+      <text x="900" y="228" text-anchor="middle" class="th">Wi-Fi</text>
+      <text x="900" y="246" text-anchor="middle" class="ts">MQTT</text>
+    </g>
+    <path class="wire" id="wLapUp" d="M944 194 L1008 132" marker-end="url(#ar)"/>
+    <path class="wire" id="wLapDown" d="M1008 154 L952 208" marker-end="url(#ar)"/>
+    <path class="wire al" id="wDash" d="M948 266 L1008 330" marker-end="url(#ar)"/>
+    <g id="nLap" class="node">
+      <rect class="box" x="1010" y="56" width="170" height="122"/>
+      <text x="1026" y="82" class="th">Laptop</text>
+      <text x="1026" y="100" class="ts">Random Forest</text>
+      <text x="1026" y="134" class="tv" id="lapOut">–</text>
+      <text x="1026" y="158" class="ts" id="lapConf"> </text>
+    </g>
+    <text x="1026" y="200" class="ts" id="lapState">–</text>
+    <g id="nDash" class="node">
+      <rect class="box" x="1010" y="292" width="170" height="122"/>
+      <text x="1026" y="318" class="th">Dashboard</text>
+      <text x="1026" y="336" class="ts">last alert</text>
+      <text x="1026" y="370" class="tv" id="dashAl">–</text>
+      <text x="1026" y="394" class="ts" id="dashWhen"> </text>
+    </g>
+    <circle id="pkt" r="7" cx="-20" cy="-20" fill="var(--acc)"/>
+    <text id="pktX" x="0" y="0" class="tv no-t" text-anchor="middle" style="display:none">×</text>
+  </svg>
+</div>
+
+<div class="row3">
+  <section>
+    <h2>Sensor signals this second</h2>
+    <canvas id="vibC" height="150" aria-label="Vibration, 3 directions"></canvas>
+    <canvas id="micC" height="62" style="margin-top:4px" aria-label="Sound"></canvas>
+  </section>
+  <section>
+    <h2>The 16 numbers the chip measures <span style="color:var(--ink2);font-weight:400">(dark blue = sent to the laptop)</span></h2>
+    <div id="feats"></div>
+  </section>
+  <section>
+    <h2>Wi-Fi messages</h2>
+    <div class="log" id="log"></div>
+    <div class="ebar" id="ebar"></div>
+    <div class="elist" id="elist"></div>
+  </section>
+</div>
+
+<div class="row2">
+  <section>
+    <h2>Every second, five versions</h2>
+    <div class="key" id="tlKey"></div>
+    <canvas id="tl" height="196" tabindex="0" aria-label="Timeline of every second for the five versions"></canvas>
+  </section>
+  <section>
+    <h2>Scoreboard so far</h2>
+    <div class="scroll"><table id="cnt"></table></div>
+    <div id="final"><h2>Fan story: faults noticed</h2><div class="scroll"><table id="storyT"></table></div></div>
+  </section>
+</div>
+</div>
+
+<div id="tip" role="status"></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const L = D.labels, VS = ['V1','V2','V3','V4','V5'], E = D.energy, WN = D.windows;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const b64 = s => { const b = atob(s), a = new Int8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = (b.charCodeAt(i) << 24) >> 24; return a; };
+const VIB = b64(WN.vib), MIC = b64(WN.mic), VN = WN.vib_n, MN = WN.mic_n;
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.append(probe);
+const col = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
+const pct = x => `${Math.round(100 * x)}%`;
+// a confidence next to its threshold: one decimal when whole percents would look equal
+const pp = (a, b) => Math.round(100 * a) === Math.round(100 * b) && a !== b ? `${(100 * a).toFixed(1)}%` : pct(a);
+const STEPN = {1: 'vibration check', 2: 'listening', 3: 'laptop'};
+const VDESC = { V1: 'chip only, never asks', V2: 'always asks the laptop', V3: 'chip, then laptop, no listening', V4: 'all steps, fixed rule', V5: 'all steps, learned rule (ours)' };
+const BASE = E.i_active * E.t_accel * E.volts, MICE = E.i_mic * E.t_mic * E.volts, TX = E.i_tx * E.t_tx * E.volts;
+const BX = 522, BW = 236;
+
+const S = { s: 0, v: 'V5', i: 0, play: false, spd: 2, timer: null, hz: 20 };
+const sc = () => D.scenarios[S.s];
+const N = () => sc().truth.length;
+
+function win(i, v = S.v) {
+  const c = sc(), r = c.versions[v], T = c.trees, n = +v[1];
+  const step = r.step[i], fail = r.fail[i];
+  const x = { n, step, fail, cls: r.cls[i], conf: r.conf[i], mJ: r.mJ[i], msgs: r.msgs[i],
+    id: r.id[i], alert: r.alert ? r.alert[i] : null, truth: c.truth[i], w: c.windows[i],
+    mic: n >= 4 && step >= 2, off: n > 1 && (step === 3 || fail === 1),
+    c1: T.t1c[i], k1: T.t1k[i], c2: T.t2c[i], k2: T.t2k[i], t: r.t, u: r.u };
+  x.nOff = x.off ? 1 : 0; x.nAl = x.alert !== null && x.alert >= 0 ? 1 : 0; x.nRep = x.msgs - x.nOff - x.nAl;
+  return x;
+}
+
+// ---------- controls ----------
+$('sc').innerHTML = D.scenarios.map((c, k) => `<option value="${k}">${esc(c.key.startsWith('story') ? `Fan story ${c.group + 1}` : (c.online ? 'Laptop on' : 'Laptop off'))}</option>`).join('');
+$('vers').innerHTML = VS.map(v => `<button type="button" id="vb${v}" data-v="${v}" aria-pressed="${v === S.v}" title="${esc(VDESC[v])}">${v}</button>`).join('');
+const pickV = v => { S.v = v; VS.forEach(u => $('vb' + u).setAttribute('aria-pressed', u === S.v)); };
+$('vers').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pickV(b.dataset.v); show(true); });
+$('sc').addEventListener('change', () => { S.s = +$('sc').value; S.i = 0; $('pos').max = N() - 1; show(true); });
+$('spd').addEventListener('change', () => { S.spd = +$('spd').value; });
+$('pos').addEventListener('input', () => { S.i = +$('pos').value; show(true); });
+$('prev').addEventListener('click', () => { stop(); S.i--; show(true); });
+$('next').addEventListener('click', () => { stop(); S.i++; show(true); });
+$('play').addEventListener('click', () => S.play ? stop() : start());
+function start() { if (S.i >= N() - 1) S.i = 0; S.play = true; $('play').textContent = 'Pause'; tick(); }
+function stop() { S.play = false; $('play').textContent = 'Play'; clearTimeout(S.timer); }
+function tick() {
+  if (!S.play) return;
+  show(true);
+  if (S.i >= N() - 1) { stop(); return; }
+  S.timer = setTimeout(() => { S.i++; tick(); }, 1000 / S.spd);
+}
+
+// the fan turns about its hub, at a speed that follows the recording's shaft speed
+{
+  let ang = 0, last = performance.now();
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const turn = now => {
+    const dt = (now - last) / 1000; last = now;
+    if (!still.matches) { ang = (ang + dt * 360 * (0.3 + S.hz / 50)) % 360; $('blades').setAttribute('transform', `rotate(${ang.toFixed(1)} 110 210)`); }
+    requestAnimationFrame(turn);
+  };
+  requestAnimationFrame(turn);
+}
+
+// ---------- the diagram ----------
+const setNode = (id, on) => { $(id).classList.toggle('off', !on); $(id).classList.toggle('act', !!on && id !== 'nMpu'); };
+const setWire = (id, on, fail) => { const w = $(id); w.classList.toggle('on', !!on && !fail); w.classList.toggle('fail', !!fail); };
+const txt = (id, t) => { $(id).textContent = t; };
+const mark = (id, v) => { const x = BX + BW * v; $(id).setAttribute('x1', x); $(id).setAttribute('x2', x); };
+
+function minis(w) {
+  const x0 = 266, x1 = 424;
+  let d = '';
+  for (let k = 0; k < VN; k++) d += (k ? 'L' : 'M') + (x0 + (x1 - x0) * k / (VN - 1)).toFixed(1) + ' ' + (178 - VIB[(w * 3) * VN + k] / 127 * 22).toFixed(1);
+  $('vibMini').setAttribute('d', d);
+  let top = '', bot = '';
+  for (let k = 0; k < MN; k++) {
+    const x = (x0 + (x1 - x0) * k / (MN - 1)).toFixed(1);
+    top += (k ? 'L' : 'M') + x + ' ' + (334 - MIC[(w * 2 + 1) * MN + k] / 127 * 22).toFixed(1);
+    bot = 'L' + x + ' ' + (334 - MIC[(w * 2) * MN + k] / 127 * 22).toFixed(1) + bot;
+  }
+  $('micMini').setAttribute('d', top + bot + 'Z');
+}
+function recText(w) {
+  const rec = WN.recording[w].split('/')[0].replace('-', ' '), sev = WN.severity[w];
+  return sev && sev !== 'none' ? `${rec}, ${sev}` : 'normal';
+}
+
+function drawDiagram(i, animate) {
+  const x = win(i), c = sc(), hz = WN.speed_hz[x.w];
+  S.hz = hz;
+  txt('fanRec', recText(x.w));
+  txt('fanSpd', `${Math.round(hz * 60).toLocaleString('en-US')} rpm`);
+  minis(x.w);
+  setNode('nMpu', true);
+  const used1 = x.n !== 2;
+  setNode('nS1', used1);
+  if (used1) {
+    txt('s1Out', `guess ${L[x.k1]}, ${pp(x.c1, x.t)} sure`);
+    $('s1Bar').setAttribute('width', (BW * x.c1).toFixed(1));
+    $('s1T').style.display = x.n >= 3 ? '' : 'none'; mark('s1T', x.t);
+    txt('s1Rule', x.n === 1 ? 'V1 always stops here' : `needs ${pp(x.t, x.c1)}: ` + (x.c1 >= x.t ? 'sure, done' : x.n === 3 ? 'unsure, ask laptop' : 'unsure, listen'));
+  } else { txt('s1Out', 'skipped'); $('s1Bar').setAttribute('width', 0); $('s1T').style.display = 'none'; txt('s1Rule', 'V2 always asks the laptop'); }
+  setNode('nS2', x.mic); setNode('nMic', x.mic);
+  setWire('wMic', x.mic); setWire('wMicIn', x.mic); setWire('wS12', x.mic);
+  txt('micSub', x.mic ? 'MAX4466 · 0.25 s' : 'off');
+  if (x.mic) {
+    txt('s2Out', `guess ${L[x.k2]}, ${pp(x.c2, x.u)} sure`);
+    $('s2Bar').setAttribute('width', (BW * x.c2).toFixed(1));
+    $('s2U').style.display = ''; mark('s2U', x.u);
+    txt('s2Rule', `needs ${pp(x.u, x.c2)}: ` + (x.c2 >= x.u ? 'sure, done' : 'unsure, ask laptop'));
+  } else { txt('s2Out', x.n >= 4 ? 'not needed' : `${S.v} never listens`); $('s2Bar').setAttribute('width', 0); $('s2U').style.display = 'none'; txt('s2Rule', ' '); }
+  const answered = x.off && !x.fail;
+  setNode('nNet', x.off); setWire('wUp', x.off); setWire('wLapUp', x.off && c.online);
+  setWire('wLapDown', answered); setWire('wDown', answered, x.off && x.fail);
+  setNode('nLap', x.off);
+  txt('lapState', c.online ? 'laptop on' : 'laptop off: no reply');
+  if (answered) { txt('lapOut', L[x.cls]); txt('lapConf', `${pct(x.conf)} sure`); }
+  else if (x.off) { txt('lapOut', 'no reply'); txt('lapConf', 'chip waits 2 s'); }
+  else { txt('lapOut', '–'); txt('lapConf', 'not asked'); }
+  const right = x.cls === x.truth;
+  txt('ans', x.cls >= 0 ? L[x.cls] : 'no answer');
+  txt('ansOk', right ? `✓ right, by ${STEPN[x.step]}` : `× wrong, really ${L[x.truth]}`);
+  $('ansOk').setAttribute('class', right ? 'ts ok-t' : 'ts no-t');
+  $('nAns').classList.toggle('right', right); $('nAns').classList.toggle('wrong', !right);
+  txt('ansE', `${x.mJ.toFixed(0)} mJ battery`);
+  const r = c.versions[S.v];
+  setWire('wAl', x.nAl); setWire('wDash', x.nAl);
+  if (!r.alert) { txt('dashAl', '–'); txt('dashWhen', 'not logged in this run'); setNode('nDash', false); }
+  else {
+    let j = i; while (j >= 0 && r.alert[j] < 0) j--;
+    setNode('nDash', j >= 0);
+    if (j < 0) { txt('dashAl', 'none yet'); txt('dashWhen', ' '); }
+    else { txt('dashAl', L[r.alert[j]]); txt('dashWhen', j === i ? 'just now' : `${i - j} s ago`); }
+  }
+  if (animate) fly(x);
+}
+
+let flyId = 0;
+const P = { up: [[790, 214], [900, 214], [1008, 132]], down: [[1008, 154], [900, 248], [792, 248]], al: [[790, 372], [900, 268], [1008, 330]] };
+function fly(x) {
+  const id = ++flyId, pk = $('pkt'), X = $('pktX');
+  X.style.display = 'none'; pk.setAttribute('cx', -20);
+  const legs = [];
+  if (x.off) { legs.push(P.up); if (!x.fail) legs.push(P.down); }
+  if (x.nAl) legs.push(P.al);
+  if (!legs.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const per = Math.min(600, 0.8 * 1000 / S.spd / legs.length);
+  if (per < 90) return;
+  let leg = 0, t0 = performance.now();
+  const step = now => {
+    if (id !== flyId) return;
+    const pts = legs[leg], f = Math.min(1, (now - t0) / per);
+    const seg = f * (pts.length - 1), k = Math.min(pts.length - 2, Math.floor(seg)), g = seg - k;
+    pk.setAttribute('cx', pts[k][0] + (pts[k + 1][0] - pts[k][0]) * g);
+    pk.setAttribute('cy', pts[k][1] + (pts[k + 1][1] - pts[k][1]) * g);
+    if (f < 1) return requestAnimationFrame(step);
+    if (legs[leg] === P.up && x.fail) { X.setAttribute('x', 1000); X.setAttribute('y', 128); X.style.display = ''; }
+    leg++; t0 = now;
+    if (leg < legs.length) requestAnimationFrame(step); else pk.setAttribute('cx', -20);
+  };
+  requestAnimationFrame(step);
+}
+
+// ---------- the step strip ----------
+function drawFlow(x) {
+  const cell = (label, value, note, on, cls = '') => `<div class="${on ? cls : 'skip'}"><small>${esc(label)}</small><b>${esc(value)}</b><span>${esc(note)}</span></div>`;
+  const c1 = x.n === 2 ? cell('1 · vibration', 'skipped', 'V2 always asks', false)
+    : cell('1 · vibration', L[x.k1], x.n === 1 ? `${pct(x.c1)} sure` : `${pp(x.c1, x.t)} sure, needs ${pp(x.t, x.c1)}`, true);
+  const c2 = x.mic ? cell('2 · listen', L[x.k2], `${pp(x.c2, x.u)} sure, needs ${pp(x.u, x.c2)}`, true) : cell('2 · listen', 'not used', x.n >= 4 ? 'step 1 was sure' : `${S.v} never listens`, false);
+  const c3 = !x.off ? cell('3 · laptop', 'not asked', 'no Wi-Fi used', false)
+    : x.fail ? cell('3 · laptop', 'no reply', 'laptop is off', true) : cell('3 · laptop', L[x.cls], `${pct(x.conf)} sure`, true);
+  const ok = x.cls === x.truth;
+  $('flow').innerHTML = cell('the fan has', L[x.truth], recText(x.w), true) + c1 + c2 + c3 +
+    cell('result', ok ? '✓ right' : '× wrong', `${x.mJ.toFixed(0)} mJ${x.nAl ? ` · alert: ${L[x.alert]}` : ''}`, true, ok ? 'ok' : 'no');
+}
+
+// ---------- panels ----------
+function sizeCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = +cv.getAttribute('height');
+  cv.style.height = h + 'px';
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  return [g, w, h];
+}
+function drawSignals(x) {
+  const ink = col('--ink'), ink2 = col('--ink2'), line = col('--line'), lw = 34, ax = 16;
+  let [g, w, h] = sizeCanvas($('vibC'));
+  g.font = '12px Inter, system-ui, sans-serif';
+  // each second is scaled to fit; the scale is printed so seconds can be compared
+  let peak = 1;
+  for (let a = 0; a < 3; a++) for (let k = 0; k < VN; k++) peak = Math.max(peak, Math.abs(VIB[(x.w * 3 + a) * VN + k]));
+  const ph = h - ax, rh = ph / 3, gPeak = peak / 127 * WN.vib_scale;
+  ['x', 'y', 'z'].forEach((name, a) => {
+    const y0 = rh * a + rh / 2;
+    g.strokeStyle = line; g.lineWidth = 1; g.beginPath(); g.moveTo(lw, y0); g.lineTo(w, y0); g.stroke();
+    g.fillStyle = ink2; g.fillText(name, 0, y0 + 4);
+    g.strokeStyle = ink; g.lineWidth = 1; g.beginPath();
+    for (let k = 0; k < VN; k++) { const px = lw + (w - lw) * k / (VN - 1), py = y0 - VIB[(x.w * 3 + a) * VN + k] / peak * rh * 0.45; k ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.stroke();
+  });
+  g.fillStyle = ink2; g.textAlign = 'left'; g.fillText('0 s', lw, h - 3); g.textAlign = 'right'; g.fillText(`1 s · vibration, ±${gPeak.toFixed(3)} g`, w, h - 3); g.textAlign = 'start';
+  [g, w, h] = sizeCanvas($('micC'));
+  g.font = '12px Inter, system-ui, sans-serif'; const y0 = (h - ax) / 2;
+  let mp = 1; for (let k = 0; k < 2 * MN; k++) mp = Math.max(mp, Math.abs(MIC[x.w * 2 * MN + k]));
+  g.fillStyle = ink2; g.fillText('mic', 0, y0 + 4);
+  g.globalAlpha = x.mic ? 1 : 0.18; g.fillStyle = ink; g.beginPath();
+  for (let k = 0; k < MN; k++) g.lineTo(lw + (w - lw) * k / (MN - 1), y0 - MIC[(x.w * 2 + 1) * MN + k] / mp * (h - ax) * 0.45);
+  for (let k = MN - 1; k >= 0; k--) g.lineTo(lw + (w - lw) * k / (MN - 1), y0 - MIC[(x.w * 2) * MN + k] / mp * (h - ax) * 0.45);
+  g.fill(); g.globalAlpha = 1;
+  g.fillStyle = ink2;
+  if (!x.mic) { g.textAlign = 'center'; g.fillText('mic off this second', lw + (w - lw) / 2, y0 + 4); }
+  g.textAlign = 'left'; g.fillText('0 s', lw, h - 3); g.textAlign = 'right'; g.fillText('0.25 s · sound', w, h - 3); g.textAlign = 'start';
+}
+function drawFeats(x) {
+  const f = WN.feats[x.w], n = x.off ? (x.n <= 3 ? 12 : 16) : 0;
+  $('feats').innerHTML = D.feature_names.map((name, k) => (k === 0 ? '<div class="grp">from the vibration</div>' : k === 12 ? '<div class="grp">from the sound</div>' : '') + (() => {
+    const z = Math.max(-3, Math.min(3, (f[k] - WN.feat_mean[k]) / WN.feat_sd[k]));
+    const cls = k >= 12 && !x.mic ? 'dim' : k < n ? 'sent' : '';
+    return `<div class="feat ${cls}" title="${esc(name)} = ${f[k].toPrecision(3)}"><span>${esc(name)}</span><div class="b"><i style="left:${z < 0 ? 50 + z / 3 * 50 : 50}%;width:${Math.abs(z) / 3 * 50}%"></i></div></div>`;
+  })()).join('');
+}
+function messages(i) {
+  const out = [];
+  for (let j = Math.max(0, i - 12); j <= i; j++) {
+    const x = win(j), f = WN.feats[x.w], n = x.n <= 3 ? 12 : 16;
+    if (x.nOff) {
+      out.push([j, `→ fan/features ${x.id},${n},${f.slice(0, 3).map(v => +v.toPrecision(3)).join(',')},…`]);
+      out.push([j, x.fail ? '× no reply within 2 s' : `← fan/verdict ${x.id},${x.cls},${x.conf.toFixed(2)}  ${esc(L[x.cls])}`]);
+    }
+    if (x.nAl) out.push([j, `→ fan/alert ${x.id},${x.alert}  ${esc(L[x.alert])}`]);
+    if (x.nRep > 0) out.push([j, x.alert === null ? '→ fan/alert or fan/summary' : '→ fan/summary (60 s)']);
+  }
+  return out.slice(-8);
+}
+function drawTraffic(x, i) {
+  const m = messages(i);
+  $('log').innerHTML = m.length ? m.map(([j, t]) => `<div class="${j === i ? '' : 'old'}">${t}</div>`).join('') : '<div class="old">no messages yet</div>';
+  const micE = x.mic ? MICE : 0, tx = TX * x.msgs, wait = Math.max(0, x.mJ - BASE - micE - tx);
+  const parts = [['chip awake', BASE, '--g1'], ['listening', micE, '--g2'], ['Wi-Fi sending', tx, '--g3'], ['Wi-Fi waiting', wait, 'hatch']].filter(p => p[1] > 0.05);
+  const max = 1400;
+  $('ebar').innerHTML = parts.map(p => `<i class="${p[2] === 'hatch' ? 'hatch' : ''}" style="width:${100 * p[1] / max}%;${p[2] === 'hatch' ? '' : `background:var(${p[2]})`}"></i>`).join('');
+  $('elist').innerHTML = parts.map(p => `<span class="sw ${p[2] === 'hatch' ? 'hatch' : ''}" style="${p[2] === 'hatch' ? '' : `background:var(${p[2]})`}"></span><span>${p[0]}</span><b>${p[1].toFixed(0)} mJ</b>`).join('') + `<span></span><span><b style="text-align:left;font-weight:600">this second</b></span><b style="font-weight:600">${x.mJ.toFixed(0)} mJ</b>`;
+}
+
+// ---------- timeline ----------
+const TL = { lw: 30, top: 24, rh: 30, gap: 4 };
+$('tlKey').innerHTML = [['--g1', 'vibration only'], ['--g2', 'listened'], ['--g3', 'asked laptop']].map(([c, t]) => `<span><i class="sw" style="background:var(${c})"></i>${t}</span>`).join('') +
+  `<span><i class="sw" style="background:var(--bad);height:3px"></i>× wrong answer</span><span style="color:var(--acc)">▼</span><span style="margin-left:-12px">alert</span>`;
+function drawTimeline() {
+  const c = sc(), n = N();
+  const [g, w, h] = sizeCanvas($('tl'));
+  const x0 = TL.lw, cw = (w - x0) / n;
+  const ink = col('--ink'), ink2 = col('--ink2'), bad = col('--bad'), acc = col('--acc'), st = [col('--g1'), col('--g2'), col('--g3')], fault = [col('--f0'), col('--f1'), col('--f2')];
+  g.font = '12px Inter, system-ui, sans-serif';
+  let k = 0;
+  while (k < n) {
+    let e = k; while (e + 1 < n && c.truth[e + 1] === c.truth[k]) e++;
+    g.fillStyle = fault[c.truth[k] % 3]; g.fillRect(x0 + k * cw, 2, (e - k + 1) * cw, 16);
+    const label = L[c.truth[k]];
+    if ((e - k + 1) * cw > g.measureText(label).width + 8) { g.fillStyle = c.truth[k] === 2 ? '#fff' : ink; g.fillText(label, x0 + k * cw + 4, 14); }
+    k = e + 1;
+  }
+  g.fillStyle = ink2; g.fillText('fan', 0, 14);
+  VS.forEach((v, r) => {
+    const y = TL.top + r * (TL.rh + TL.gap), d = c.versions[v];
+    g.fillStyle = v === S.v ? ink : ink2; g.font = (v === S.v ? '700 ' : '') + '12px Inter, system-ui, sans-serif'; g.fillText(v, 0, y + TL.rh / 2 + 4);
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = st[Math.max(1, d.step[i]) - 1];
+      g.fillRect(x0 + i * cw, y + 7, Math.max(cw - (cw > 4 ? 1 : 0), 0.6), TL.rh - 14);
+      if (d.cls[i] !== c.truth[i]) { g.fillStyle = bad; g.fillRect(x0 + i * cw, y + TL.rh - 4, Math.max(cw, 1.2), 3); }
+      if (d.alert && d.alert[i] >= 0) { g.fillStyle = acc; const cx = x0 + (i + .5) * cw; g.beginPath(); g.moveTo(cx - 4, y); g.lineTo(cx + 4, y); g.lineTo(cx, y + 6); g.fill(); }
+    }
+  });
+  g.fillStyle = '#fff'; g.globalAlpha = 0.8; g.fillRect(x0 + (S.i + 1) * cw, TL.top - 2, w, h); g.globalAlpha = 1;
+  const px = x0 + (S.i + .5) * cw;
+  g.strokeStyle = ink; g.lineWidth = 1.5; g.beginPath(); g.moveTo(px, 0); g.lineTo(px, h); g.stroke();
+}
+function tlAt(e) {
+  const r = $('tl').getBoundingClientRect(), x = e.clientX - r.left - TL.lw, y = e.clientY - r.top - TL.top;
+  if (x < 0) return null;
+  const k = Math.floor(y / (TL.rh + TL.gap));
+  return { i: Math.min(N() - 1, Math.floor(x / ((r.width - TL.lw) / N()))), v: k >= 0 && k < 5 ? VS[k] : null };
+}
+$('tl').addEventListener('click', e => { const p = tlAt(e); if (!p) return; if (p.v) pickV(p.v); stop(); S.i = p.i; show(true); });
+$('tl').addEventListener('keydown', e => { if (e.key === 'ArrowRight') { S.i++; show(true); } if (e.key === 'ArrowLeft') { S.i--; show(true); } });
+$('tl').addEventListener('mousemove', e => {
+  const p = tlAt(e), tip = $('tip');
+  if (!p || !p.v) { tip.style.display = 'none'; return; }
+  const x = win(p.i, p.v);
+  tip.innerHTML = `<b>${p.v}, second ${p.i + 1}</b><br>fan: ${esc(L[x.truth])}<br>answer: ${esc(x.cls >= 0 ? L[x.cls] : 'none')} ${x.cls === x.truth ? '✓' : '×'}<br>${esc(STEPN[x.step])} · ${x.mJ.toFixed(0)} mJ`;
+  tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - 250, e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+});
+$('tl').addEventListener('mouseleave', () => { $('tip').style.display = 'none'; });
+
+// ---------- scoreboard ----------
+// macro F1 over the true faults seen so far; a second with no answer counts as wrong
+function macroF1(truth, pred, upto) {
+  const labs = [...new Set(truth.slice(0, upto + 1))];
+  let sum = 0;
+  for (const k of labs) {
+    let tp = 0, fp = 0, fn = 0;
+    for (let i = 0; i <= upto; i++) { const t = truth[i] === k, p = pred[i] === k; if (t && p) tp++; else if (p) fp++; else if (t) fn++; }
+    sum += 2 * tp / (2 * tp + fp + fn || 1);
+  }
+  return sum / labs.length;
+}
+function drawBoard() {
+  const c = sc(), i = S.i;
+  const rows = VS.map(v => {
+    const d = c.versions[v]; let mJ = 0, lap = 0, al = 0, ok = 0;
+    for (let k = 0; k <= i; k++) { ok += d.cls[k] === c.truth[k] ? 1 : 0; mJ += d.mJ[k]; lap += d.step[k] === 3 && !d.fail[k] ? 1 : 0; al += d.alert && d.alert[k] >= 0 ? 1 : 0; }
+    return { v, ok: 100 * ok / (i + 1), f1: macroF1(c.truth, d.cls, i), mJ, lap: 100 * lap / (i + 1), al: d.alert ? al : '–' };
+  });
+  const max = Math.max(...rows.map(r => r.mJ));
+  $('cnt').innerHTML = `<thead><tr><th></th><th>right answers</th><th>asked laptop</th><th>alerts</th><th style="text-align:left;padding-left:14px">battery used</th></tr></thead><tbody>` +
+    rows.map(r => `<tr class="${r.v === S.v ? 'me' : ''}"><td>${r.v}</td><td title="macro F1 ${r.f1.toFixed(3)}">${r.ok.toFixed(0)}%</td><td>${r.lap.toFixed(0)}%</td><td>${r.al}</td><td style="text-align:left;padding-left:14px"><span class="mini" style="width:${60 * r.mJ / max}px"></span>${(r.mJ / 1000).toFixed(1)} J</td></tr>`).join('') + '</tbody>';
+  const done = i >= N() - 1 && c.story;
+  $('final').classList.toggle('show', !!done);
+  if (done) $('storyT').innerHTML = `<thead><tr><th></th><th>noticed</th><th>time to notice</th><th>false alarms</th></tr></thead><tbody>` +
+    VS.map(v => { const s = c.story[v]; return `<tr class="${v === S.v ? 'me' : ''}"><td>${v}</td><td>${s.detected} of ${s.parts}</td><td>${s.detect_s_mean == null ? '–' : s.detect_s_mean.toFixed(1) + ' s'}</td><td>${s.false_alarms}</td></tr>`; }).join('') + '</tbody>';
+}
+function drawHud() {
+  const c = sc(), d = c.versions[S.v];
+  let mJ = 0; for (let k = 0; k <= S.i; k++) mJ += d.mJ[k];
+  $('hW').textContent = `${S.i + 1} of ${N()}`;
+  $('hE').textContent = `${(mJ / 1000).toFixed(1)} J`;
+  $('hL').textContent = c.online ? 'on' : 'off';
+  $('hV').innerHTML = `<b>${S.v}</b> <span class="l">${esc(VDESC[S.v])}</span>`;
+}
+
+function show(animate) {
+  S.i = Math.max(0, Math.min(N() - 1, S.i));
+  $('pos').value = S.i;
+  const x = win(S.i);
+  drawDiagram(S.i, animate); drawFlow(x);
+  drawSignals(x); drawFeats(x); drawTraffic(x, S.i);
+  drawTimeline(); drawBoard(); drawHud();
+}
+
+// a link can open a given moment: #run=story0&v=V5&w=16 (w counts from 1)
+{
+  const h = new URLSearchParams(location.hash.slice(1));
+  const k = D.scenarios.findIndex(c => c.key === h.get('run'));
+  if (k >= 0) { S.s = k; $('sc').value = k; }
+  if (VS.includes(h.get('v'))) pickV(h.get('v'));
+  if (h.get('w')) S.i = (+h.get('w') || 1) - 1;
+}
+$('pos').max = N() - 1;
+show(false);
+let lastW = 0;
+const ro = new ResizeObserver(() => { const w = document.body.clientWidth; if (w !== lastW) { lastW = w; show(false); } });
+ro.observe(document.body);
+}
+</script>
+</body>
+</html>
