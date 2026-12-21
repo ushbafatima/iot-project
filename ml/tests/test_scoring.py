@@ -83,3 +83,16 @@ def test_checks_per_charge_and_extra_wait_match_hand_calculation():
 def test_extra_wait_needs_the_time_column():
     s = S.score(tiny_table())
     assert "extra_ms" not in s.columns and "checks_per_charge" in s.columns
+
+
+def test_simulation_logs_count_no_answer_as_wrong():
+    import score_sim
+    logs = pd.DataFrame({"id": [1, 2, 3, 4], "version": 2, "step": 3, "cls": [0, -1, 1, -1],
+                         "conf": 0.9, "t": 0.8, "u": 0.8, "mJ": [375.0, 1300.0, 375.0, 1300.0],
+                         "ms": [1200, 3050, 1200, 3050], "msgs": 1, "fail": [0, 1, 0, 1],
+                         "truth": [0, 0, 1, 1]})
+    s = score_sim.score_logs(logs).loc["V2"]
+    # each class: 1 right, 1 "no answer" -> recall 1/2, precision 1 -> F1 2/3
+    assert s["macro_f1"] == pytest.approx(2 / 3)
+    assert s["pct_no_answer"] == 50 and s["pct_failed_offloads"] == 50
+    assert s["mJ_per_window"] == pytest.approx(837.5)

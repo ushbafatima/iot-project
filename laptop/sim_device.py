@@ -189,12 +189,15 @@ client.loop_start()
 time.sleep(0.3)
 
 
+OFFLOAD_TIMEOUT = 2.0      # s: like the firmware (net.h), the radio waits this long for an answer
+
+
 def offload(wid, feats):
     """Sends the numbers to the laptop. Returns (cls, conf, wait_s) or None if no answer in 2 s."""
     t0 = time.time()
     client.publish("fan/features", f"{wid},{len(feats)}," + ",".join(f"{v:.6g}" for v in feats))
     with verdict_ready:
-        ok = verdict_ready.wait_for(lambda: wid in verdicts, timeout=2.0)
+        ok = verdict_ready.wait_for(lambda: wid in verdicts, timeout=OFFLOAD_TIMEOUT)
     if not ok:
         return None
     cls, conf = verdicts.pop(wid)
@@ -279,6 +282,7 @@ def run_window():
             step = 3
         else:
             fail = 1
+            wait = OFFLOAD_TIMEOUT                       # the radio stayed on, waiting, the whole time
             if version == 2:
                 step = 3
 

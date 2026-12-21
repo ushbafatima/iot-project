@@ -16,6 +16,19 @@ It writes `results/<dataset>/RESULTS.md` with every table, check and graph, incl
 
 It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/device_files/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
 
+## The full-system simulation
+
+```powershell
+python ml/run_sim.py                    # laptop online, then offline (about 35 minutes)
+python ml/run_sim.py --runs online      # online only (about 5 minutes)
+```
+
+Danish's virtual ESP32 (`laptop/sim_device.py --replay`) plays real MaFaulDa windows the models never saw, over real MQTT, to the real laptop side (`laptop/fog_server.py`). It needs Mosquitto running. It writes `results/mafaulda/SIMULATION.md`:
+- **online:** the whole system works, and matches `ml/` on the same windows
+- **offline:** the laptop is gone, so what does each version do without it?
+
+It checks itself: if an offload gets an answer during the offline run, another fog server is running, and it stops with an error. It's a check of the **system**, not a new accuracy result: the numbers to quote stay in `RESULTS.md`.
+
 ## The versions
 
 The route each window takes comes from Danish's `laptop/ladder.py` (`route`), the same logic as the firmware.
@@ -52,6 +65,8 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 | `run_ladder.py` | 3 | Trains the models per test group and runs V1–V4 on every test window, with energy from `laptop/energy_model.py`. Writes the results tables, scores them with `score_results.py`, and saves V3 and V4 with t = u from 0.30 to 1.00 (`phase3_threshold_sweep.csv`) |
 | `learn_policy.py` | 4 | Learns t and u (the same grid search as `train.py`) **only on the training groups**, applies V5 to the test group, and compares V5 with everything else. Makes the main graph `phase4_main_graph.png`: V4 at every t = u vs V5 at every lam. Can also write the device files |
 | `run_all.py` | 1–4, 5c | The one command: runs every phase with repeats, then hands the tables to `report.py` |
+| `run_sim.py` | – | The full-system simulation in one command (see above): starts the laptop side, runs the virtual ESP32, writes `SIMULATION.md` |
+| `score_sim.py` | – | Scores the virtual ESP32's own logs; a window with no answer counts as wrong |
 | `report.py` | 4 | Writes `results/<dataset>/RESULTS.md` and its graphs (main graph, confusion, battery table). Only writes; computes nothing new |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
