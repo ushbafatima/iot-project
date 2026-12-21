@@ -78,6 +78,21 @@ python train.py --data "data/rec_*.csv"
 - Then flash, start `fog_server.py`, and run V1–V5 live (`v1` … `v5` on `fan/cmd`).
 - Compare: t and u printed by `train.py` vs the ones in `results/fan/RESULTS.md` should be close. If they're far apart, tell Ushba before the live test: it would mean one recording day is very different from the others.
 
+### Step 5: the live test, and does it match? (Phase 5d)
+
+- Do it on a **new day**, after re-taping the sensor, so it's a day the models never saw (like the report's test days).
+- Start `python fog_server.py --logs logs/hw`. Wire the INA219, or the energy can't be checked.
+- For each version (V5 at least): run each fault for **at least 3 summaries** (3 minutes with `s60`).
+- **Type the true fault in `fog_server.py` the moment you switch it.** The next summary mixes the old and new fault, and the check leaves it out by itself. The first summary of each version is left out too.
+- Then, from the project folder:
+
+```powershell
+python ml/check_hardware.py --logs laptop/logs/hw --dataset fan
+```
+
+- It writes `results/fan/HARDWARE.md`: V5's macro F1, % to the laptop and energy, board vs software, with PASS or FAIL. The allowed gaps were fixed before any live data (F1 ±0.10, laptop ±10 points, energy ±25%).
+- Send `laptop/logs/hw/` to Ushba too (logs aren't in git).
+
 ## 3. Where things are
 
 | File | What it does |
@@ -86,6 +101,8 @@ python train.py --data "data/rec_*.csv"
 | `ml/report.py` | Writes `RESULTS.md` and its graphs |
 | `ml/run_sim.py` | The full-system simulation (your replay mode, online and offline) in one command |
 | `ml/score_sim.py` | Scores the virtual ESP32's logs |
+| `ml/build_viewer.py` | The simulation viewer: `results/mafaulda/simulation_viewer.html` |
+| `ml/check_hardware.py` | Success claim 5: board vs software, PASS / FAIL (`HARDWARE.md`) |
 | `ml/datasets.py` | MaFaulDa and fan recordings: labels, test groups, file checks |
 | `ml/models.py` | The model settings (tree 1, tree 2, both forests) |
 | `ml/run_ladder.py` | V1–V4 on test windows, using `ladder.route` |
@@ -95,6 +112,6 @@ python train.py --data "data/rec_*.csv"
 
 ## 4. Open points
 
-- **Energy is estimated from the part specs**, not measured. Your 4 step measurements in Phase 5d will show how close the estimate is.
+- **Energy is estimated from the part specs**, not measured. Your 4 step measurements in Phase 5d will show how close the estimate is, and the live test's INA219 numbers are checked against it by `check_hardware.py`.
 - **The MaFaulDa hard test** (testing at speeds far outside training) is reported, not judged. Every version drops there, which is expected, and the report says so.
 - **Fan results can only be judged once the recordings exist.** Until then, everything in `results/` is MaFaulDa.
