@@ -31,6 +31,21 @@ Danish's virtual ESP32 (`laptop/sim_device.py --replay`) plays real MaFaulDa win
 
 It checks itself: if an offload gets an answer during the offline run, another fog server is running, and it stops with an error. It's a check of the **system**, not a new accuracy result: the numbers to quote stay in `RESULTS.md`.
 
+## Does the hardware match the software? (success claim 5)
+
+```powershell
+python ml/check_hardware.py --logs laptop/logs/hw --dataset fan                               # the real check
+python ml/check_hardware.py --from-sim laptop/logs/simulation/laptop_online --dataset mafaulda  # a rehearsal
+```
+
+- Reads the board's `summaries.csv` (saved by `fog_server.py`, with the true fault typed in) and gets, per version, macro F1, % sent to the laptop and the measured energy per window (INA219).
+- Compares V5 with the software's prediction (the mean in `data/results/<dataset>/repeats_scores.csv`) and says **PASS** or **FAIL**.
+- The allowed gaps are fixed **before** the hardware data exists (`TOLERANCE` in the file): macro F1 within 0.10, laptop share within 10 points, energy within 25%.
+- Blocks it can't trust are left out, and the report says how many: blocks with no truth typed, and the first block after the truth changed (`fog_server.py` stamps the truth when a summary arrives, so that block still holds windows from before the switch).
+- Without the INA219, the energy shows as missing and the result is **NOT CHECKED**, never PASS.
+- Writes `results/<dataset>/HARDWARE.md`. A rehearsal writes to `data/results/<dataset>/hardware_rehearsal/` instead (not in git), so it's never mistaken for the real result.
+- The rehearsal turns the simulation's per window logs into board-style summaries (one fault at a time) and runs the same check. On the online run it gives exactly the simulation's own V5 numbers (F1 0.960, 291 mJ), so rebuilding the scores from the counts loses nothing.
+
 ## The versions
 
 The route each window takes comes from Danish's `laptop/ladder.py` (`route`), the same logic as the firmware.
@@ -69,6 +84,7 @@ Run them after changing anything in `ml/`. They check the scoring against hand-w
 | `run_all.py` | 1–4, 5c | The one command: runs every phase with repeats, then hands the tables to `report.py` |
 | `run_sim.py` | – | The full-system simulation in one command (see above): starts the laptop side, runs the virtual ESP32, writes `SIMULATION.md` |
 | `score_sim.py` | – | Scores the virtual ESP32's own logs; a window with no answer counts as wrong |
+| `check_hardware.py` | 5d | Success claim 5: scores the board's summaries and compares V5 with the software's prediction (PASS / FAIL), writes `HARDWARE.md` |
 | `report.py` | 4 | Writes `results/<dataset>/RESULTS.md` and its graphs (main graph, confusion, battery table). Only writes; computes nothing new |
 | `score_results.py` | 4 | Reads results tables and gives the scores, the success checks (PASS / FAIL) and 2 charts for the report |
 
