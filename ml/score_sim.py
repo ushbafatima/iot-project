@@ -52,6 +52,58 @@ def score_logs(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("version")
 
 
+def story_parts(d: pd.DataFrame) -> pd.DataFrame:
+    """The parts of a fault story in one version's log (windows in order): a new part starts
+    whenever the true fault changes. One row per part: fault, first and last row position."""
+    change = d["truth"].ne(d["truth"].shift()).cumsum().to_numpy()
+    rows = []
+    for k in pd.unique(change):
+        pos = (change == k).nonzero()[0]
+        rows.append({"fault": int(d["truth"].iloc[pos[0]]), "start": pos[0], "end": pos[-1]})
+    return pd.DataFrame(rows)
+
+
+def score_story(df: pd.DataFrame, normal: int = 0) -> pd.DataFrame:
+    """Time to detect and false alarms from fault-story logs (sim_device.py --scenario).
+    df may hold several runs (a "run" column, e.g. one per test group); each run and version
+    is scored on its own windows in order, then added up.
+
+    - detected: the first alert naming the part's true fault, inside that part. Time to detect
+      = the time from the part's first window to the end of that alert's window.
+    - missed: a part with no such alert.
+    - false alarm: an alert naming a fault while the fan is really normal.
+    - wrong alert: an alert naming the wrong fault while the fan really has a fault."""
+    if "alert" not in df.columns:
+        raise SystemExit("These logs have no alert column: run sim_device.py --scenario (new version).")
+    runs = df["run"] if "run" in df.columns else pd.Series(0, index=df.index)
+    out = []
+    for v in [v for v in VERSIONS if v in set(df["version"])]:
+        delays, missed, parts, false_alarms, wrong, seconds, normal_s = [], 0, 0, 0, 0, 0.0, 0.0
+        for _, d in df[df["version"] == v].groupby(runs[df["version"] == v]):
+            d = d.sort_values("id").reset_index(drop=True)
+            t_end = d["ms"].cumsum() / 1000                       # s from the start to each window's end
+            for p in story_parts(d).itertuples():
+                parts += 1
+                seg = d.iloc[p.start:p.end + 1]
+                hit = seg.index[seg["alert"] == p.fault]
+                if len(hit):
+                    t0 = t_end[p.start] - d["ms"].iloc[p.start] / 1000
+                    delays.append(t_end[hit[0]] - t0)
+                else:
+                    missed += 1
+            alerts = d[d["alert"] >= 0]
+            false_alarms += int(((alerts["truth"] == normal) & (alerts["alert"] != normal)).sum())
+            wrong += int(((alerts["truth"] != normal) & (alerts["alert"] != alerts["truth"])).sum())
+            seconds += d["ms"].sum() / 1000
+            normal_s += d.loc[d["truth"] == normal, "ms"].sum() / 1000
+        out.append({"version": f"V{v}", "parts": parts, "detected": parts - missed, "missed": missed,
+                    "detect_s_mean": float(pd.Series(delays).mean()) if delays else float("nan"),
+                    "detect_s_max": float(max(delays)) if delays else float("nan"),
+                    "false_alarms": false_alarms, "normal_minutes": normal_s / 60,
+                    "wrong_alerts": wrong, "minutes": seconds / 60})
+    return pd.DataFrame(out).set_index("version")
+
+
 def compare(scores: dict[str, pd.DataFrame], cols=("macro_f1", "pct_no_answer", "mJ_per_window")) -> pd.DataFrame:
     """Side by side: one column per (metric, run)."""
     return pd.concat({name: s[list(cols)] for name, s in scores.items()}, axis=1).swaplevel(axis=1) \

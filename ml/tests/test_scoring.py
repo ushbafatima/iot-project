@@ -117,3 +117,17 @@ def test_simulation_refuses_an_online_run_with_failed_offloads():
     run_sim.check_run("online", sim_log([1, 3, 2], [0, 0, 0]))            # every offload answered: fine
     with pytest.raises(SystemExit, match="got no answer"):
         run_sim.check_run("online", sim_log([1, 2, 3], [0, 1, 0]))
+
+
+def test_fault_story_scoring_matches_hand_calculation():
+    import score_sim
+    # 12 windows of 1 s: normal 4, imbalance 5, normal 3
+    truth = [0, 0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0]
+    alert = [-1, -1, 0, -1, -1, -1, 1, -1, -1, -1, 2, -1]   # normal found, imbalance found, then a false alarm
+    logs = pd.DataFrame({"id": range(12), "version": 5, "step": 1, "cls": 0, "conf": 0.9, "t": 0.9, "u": 0.9,
+                         "mJ": 225.0, "ms": 1000, "msgs": 0, "fail": 0, "truth": truth, "alert": alert})
+    s = score_sim.score_story(logs).loc["V5"]
+    assert s["parts"] == 3 and s["detected"] == 2 and s["missed"] == 1       # the last normal part: no alert
+    assert s["detect_s_mean"] == pytest.approx(3.0)                         # both found on their 3rd window
+    assert s["false_alarms"] == 1 and s["wrong_alerts"] == 0
+    assert s["normal_minutes"] == pytest.approx(7 / 60) and s["minutes"] == pytest.approx(12 / 60)

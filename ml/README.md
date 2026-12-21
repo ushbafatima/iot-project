@@ -14,7 +14,7 @@ python ml/run_all.py --repeats 2        # quicker
 
 It writes `results/<dataset>/RESULTS.md` with every table, check and graph, including F1 per fault, a confusion graph (V1 vs V5) and the energy as checks per battery charge. That folder is kept in git, so the group can read the results without the data. Every number comes with an error bar (mean ± std over the repeats).
 
-It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/device_files/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
+It also writes the **device files** (tree 1, tree 2 and the learned t and u, trained on all the data) into `ml/esp32_export/<dataset>/`, with Danish's `laptop/device_export.py`: `model_step1.h`, `model_step2.h`, `thresholds.h`, `thresholds.json`. That folder isn't in git, and `firmware/` is never touched. They show the export works and let us cross-check t and u: the files the board runs come from `laptop/train.py` (see [HANDOVER.md](HANDOVER.md)).
 
 ## The full-system simulation
 

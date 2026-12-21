@@ -57,7 +57,7 @@ python ml/run_all.py --dataset fan
 
 - Trains on some days and tests on a day it never saw, every day once, and writes `results/fan/RESULTS.md` (tables, the 4 checks, graphs).
 - Refuses to run with fewer than 3 days, or with files missing any of the 16 numbers.
-- It also writes device files into `ml/device_files/fan/` (not in git). **Don't flash these**: they're only there to cross-check that `ml/` and `train.py` learn about the same t and u. The board's files come from Step 4.
+- It also writes device files into `ml/esp32_export/fan/` (not in git). **Don't flash these**: they're only there to cross-check that `ml/` and `train.py` learn about the same t and u. The board's files come from Step 4.
 
 ### Step 4: the board and laptop models for the live test (Phase 5d)
 

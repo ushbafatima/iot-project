@@ -36,6 +36,14 @@ Replay mode (real recorded windows instead of simulated ones, e.g. MaFaulDa):
   The label names come from the models folder (labels.json), so 2 is "misalignment" here.
   Interactive replay works too: type 0..2 to switch the fault being played back.
 
+Scenario (a "fault story", fast, all 5 versions, for time to detect and false alarms):
+  python sim_device.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda \
+      --scenario "normal:15,imbalance:40,normal:15,misalignment:40,normal:15"
+  Each part is fault:windows, played in order with the device's real alert logic. Every version
+  plays exactly the same windows. With --replay, windows are never repeated: a scenario that
+  needs more windows of a fault than the test group has is refused. The log's "alert" column
+  is the class of the alert sent in that window (-1: none), for ml/score_sim.py.
+
 Needs: Mosquitto running, fog_server.py running, and models/ from train.py.
 """
 import argparse
@@ -74,7 +82,10 @@ ap.add_argument("--host", default="localhost")
 ap.add_argument("--models", default="models", help="models folder from train.py (replay: e.g. models/mafaulda)")
 ap.add_argument("--replay", default=None, help="play back real windows from this .npz instead of simulating")
 ap.add_argument("--test-group", type=int, default=4, help="replay: the group the models never saw")
+ap.add_argument("--scenario", default=None, help='a fault story, e.g. "normal:15,imbalance:40,normal:15" '
+                                                 "(fast, all 5 versions)")
 args = ap.parse_args()
+FAST = args.experiment or bool(args.scenario)            # no real-time waiting between windows
 if args.logs is None:
     args.logs = "logs/replay" if args.replay else "logs/sim"
 
@@ -107,6 +118,33 @@ else:
     fan = Fan(args.fan_seed)
 
 
+def parse_scenario(text):
+    """"normal:15,imbalance:40" -> [(0, 15), (1, 40)]. Fault names or numbers."""
+    parts = []
+    for item in text.split(","):
+        try:
+            name, n = item.strip().rsplit(":", 1)
+            k = NAMES.index(name) if name in NAMES else int(name)
+            n = int(n)
+        except ValueError:
+            raise SystemExit(f"--scenario: can't read {item!r}; use fault:windows, e.g. normal:15")
+        if not 0 <= k < len(NAMES) or n < 1:
+            raise SystemExit(f"--scenario: {item!r} needs a fault 0..{len(NAMES) - 1} and at least 1 window")
+        if parts and parts[-1][0] == k:
+            raise SystemExit(f"--scenario: two {NAMES[k]} parts in a row; join them into one")
+        parts.append((k, n))
+    if args.replay:
+        for k in range(len(NAMES)):
+            need = sum(n for kk, n in parts if kk == k)
+            if need > len(POOL[k]):
+                raise SystemExit(f"--scenario needs {need} {NAMES[k]} windows but group {args.test_group} "
+                                 f"has {len(POOL[k])}; windows are never repeated")
+    return parts
+
+
+SCENARIO = parse_scenario(args.scenario) if args.scenario else None
+
+
 def next_window(truth):
     """(accel counts (1000, 3), mic counts (1000,)) for the fault the device is looking at."""
     if not args.replay:
@@ -122,7 +160,7 @@ def next_window(truth):
 os.makedirs(args.logs, exist_ok=True)
 with open(os.path.join(args.logs, "labels.json"), "w") as fh:    # evaluate.py reads the names from here
     json.dump(NAMES, fh)
-if args.experiment:                                       # a fresh per window log for every experiment
+if FAST:                                                  # a fresh per window log for every experiment
     for old in glob.glob(os.path.join(args.logs, "device_v*.csv")):
         os.remove(old)
 
@@ -238,7 +276,7 @@ def check_alert(wid, cls, conf, step):
 
 
 log_files = {}
-LOG_HEADER = ["id", "version", "step", "cls", "conf", "t", "u", "mJ", "ms", "msgs", "fail", "truth"]
+LOG_HEADER = ["id", "version", "step", "cls", "conf", "t", "u", "mJ", "ms", "msgs", "fail", "truth", "alert"]
 
 
 def log_window(row):
@@ -288,7 +326,8 @@ def run_window():
 
     q, t = E.window_charge(used_mic, offloaded, wait)
     msgs = int(offloaded)
-    if check_alert(wid, cls, conf, step):
+    sent_alert = check_alert(wid, cls, conf, step)
+    if sent_alert:
         aq, at = E.report_charge()
         q, t = q + aq, t + at
         msgs += 1
@@ -308,9 +347,9 @@ def run_window():
 
     mJ = q * E.VOLTS
     log_window([wid, version, step, cls, f"{conf:.3f}", f"{t_rule:.2f}", f"{u_rule:.2f}",
-                f"{mJ:.1f}", f"{t * 1000:.0f}", msgs, fail, truth])
+                f"{mJ:.1f}", f"{t * 1000:.0f}", msgs, fail, truth, cls if sent_alert else -1])
 
-    if not args.experiment:
+    if not FAST:
         time.sleep(max(0.0, t - (time.time() - start)))
     return step, cls, conf, mJ, msgs
 
@@ -329,7 +368,26 @@ def keyboard():
             handle_command(cmd)
 
 
-if args.experiment:
+if SCENARIO:
+    story = ", ".join(f"{NAMES[k]} {n}" for k, n in SCENARIO)
+    print(f"Scenario: {story} (windows), versions 1 to 5, summary every {state['summary']}\n")
+    for v in VERSIONS:
+        state["version"] = v
+        alert.update({"published": None, "candidate": None, "count": 0})   # a fresh device per version
+        if args.replay:
+            next_in_pool = {k: 0 for k in POOL}             # every version plays the same windows
+        n_alerts = 0
+        for fault, n in SCENARIO:
+            state["fault"] = fault
+            for _ in range(n):
+                before = alert["published"]
+                run_window()
+                n_alerts += alert["published"] != before
+        send_summary()
+        print(f"v{v}: {sum(n for _, n in SCENARIO)} windows, {n_alerts} alerts")
+        time.sleep(0.3)
+    print(f"\nDone. Score it with:  python ml/score_sim.py {args.logs} --story")
+elif args.experiment:
     if args.replay:
         print(f"Experiment: every group {args.test_group} window once per version, versions 1 to 5, "
               f"summary every {state['summary']}\n")
