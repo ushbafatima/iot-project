@@ -41,7 +41,8 @@ The 2 rules: **t** (rule 1) is "when is it worth listening?" and **u** (rule 2) 
 | `laptop/record.py` | Saves labelled training windows from the S3 over USB | Danish |
 | `laptop/train.py` | Quick check only (numbers not used in the report): trains the trees and forests, learns t and u, writes the headers and `models/thresholds.json` | Danish |
 | `laptop/ladder.py` | The v1 to v5 routing, shared by train.py and sim_device.py | Danish |
-| `laptop/sim_device.py` | The virtual S3: runs v1 to v5 on simulated fans | Danish |
+| `laptop/sim_device.py` | The virtual S3: runs v1 to v5 on simulated fans, or replays real recorded windows (`--replay`) | Danish |
+| `laptop/replay_data.py` | Reads the raw windows file for replay mode (`data/windows/mafaulda_windows.npz`) | Danish |
 | `laptop/energy_model.py` | Energy estimates from the part specs (mic step 0.30 s: 50 ms warm up + 0.25 s of sound) | Danish, Anoosheh |
 | `laptop/fog_server.py` | Answers offloads, logs alerts and summaries, takes the typed truth | Danish |
 | `laptop/evaluate.py` | Compares the 5 versions (accuracy, macro F1, energy), saves results.png | Danish |
@@ -320,6 +321,28 @@ It prints accuracy, macro F1 (every fault counts equally), where windows were de
 To change the fixed rules for v3 and v4, type for example `t0.7` or `u0.9`.
 
 **Energy numbers** need the INA219 in the power line: USB breakout 5V → VIN+, VIN− → S3 5V, grounds shared, USB C cable unplugged. Without that, mA shows `nan` and only accuracy and offload rate are compared. **The fan must have its own power** for any energy run, otherwise the INA219 measures the fan too.
+
+---
+
+## Replay mode: the whole system on real recordings, no hardware
+
+The virtual S3 plays back real MaFaulDa windows instead of simulated ones, through the real MQTT path (offloads, alerts, summaries, dashboard). It's a check before the hardware and a backup demo.
+
+Put Ushba's `data/windows/` folder (with `mafaulda_windows.npz`, `mafaulda_index.csv`, `mafaulda_meta.json`) in the project root. It isn't in git. Then, in `laptop/` with Mosquitto running:
+
+```bash
+python train.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda
+python fog_server.py --models models/mafaulda --logs logs/replay        # its own terminal
+python sim_device.py --replay ../data/windows/mafaulda_windows.npz --models models/mafaulda --experiment
+python evaluate.py --logs logs/replay
+python dashboard.py --models models/mafaulda                            # optional, its own terminal
+```
+
+- `train.py --replay` trains on test groups 0 to 3 and keeps group 4 for the replay. It writes only into `models/mafaulda/` (with `labels.json`), never the firmware headers or the fan models.
+- The experiment plays every group 4 window once per version, so all 5 versions see the same windows.
+- Label names come with the data: MaFaulDa has normal, imbalance, misalignment. Summaries keep their 5 count slots; the last 2 stay 0.
+- Without `--experiment`, it runs in real time: type `0`, `1` or `2` to switch the fault being played back.
+- "Radio messages per 100 windows" here counts offloads, alerts and summaries. Ushba's report counts offloads only, so compare it with the laptop %.
 
 ---
 

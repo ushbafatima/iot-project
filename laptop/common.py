@@ -12,6 +12,33 @@ FEATURES = ACC_FEATURES + MIC_FEATURES
 
 FIRMWARE_DIR = "../firmware/fan_monitor"
 
+# fan/summary always has one count per fan label (5 slots), whatever the data.
+# Replay data with fewer labels (MaFaulDa has 3) leaves the last slots at 0.
+N_SLOTS = len(LABELS)
+
+
+def load_labels(folder="models"):
+    """Label names for a models (or logs) folder: its labels.json if there, else the fan's 5 LABELS.
+
+    Replay mode keeps its own models folder (e.g. models/mafaulda) with a labels.json, so the
+    names come with the data and a misalignment is never shown as "obstruction".
+    """
+    import json
+    import os
+    path = os.path.join(folder, "labels.json")
+    if not os.path.exists(path):
+        return list(LABELS)
+    with open(path) as fh:
+        names = [str(n) for n in json.load(fh)]
+    if not 1 <= len(names) <= N_SLOTS:
+        raise SystemExit(f"{path} has {len(names)} labels; it must have 1 to {N_SLOTS}.")
+    return names
+
+
+def count_columns(names):
+    """Column names for the 5 count slots of a summary: n_<label>, then n_unused<k> for empty slots."""
+    return [f"n_{n}" for n in names] + [f"n_unused{k}" for k in range(len(names), N_SLOTS)]
+
 
 def find_port():
     import glob

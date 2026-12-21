@@ -3,6 +3,7 @@
 Run (with Mosquitto already running):
   python fog_server.py                    logs to logs/sim
   python fog_server.py --logs logs/hw     real board runs (hardware phase)
+  python fog_server.py --models models/mafaulda --logs logs/replay     replay mode (sim_device.py --replay)
 
 The edge only talks to the laptop when it has to:
   fan/features  id,n,f1..fn       -> answered with fan/verdict id,cls,conf (rf12 for n=12, rf16 for n=16)
@@ -33,23 +34,27 @@ import joblib
 import numpy as np
 import paho.mqtt.client as mqtt
 
-from common import LABELS
+from common import N_SLOTS, count_columns, load_labels
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--logs", default="logs/sim")
 ap.add_argument("--host", default="localhost")
 ap.add_argument("--quiet", action="store_true", help="don't print every offload")
+ap.add_argument("--models", default="models", help="models folder from train.py (replay: e.g. models/mafaulda)")
 args = ap.parse_args()
 
 try:
-    rf = {12: joblib.load("models/rf12.joblib"), 16: joblib.load("models/rf16.joblib")}
+    rf = {12: joblib.load(os.path.join(args.models, "rf12.joblib")),
+          16: joblib.load(os.path.join(args.models, "rf16.joblib"))}
 except FileNotFoundError:
-    raise SystemExit("No models/rf12.joblib or rf16.joblib. Run train.py first.")
+    raise SystemExit(f"No rf12.joblib or rf16.joblib in {args.models}/. Run train.py first.")
+LABELS = load_labels(args.models)                         # the fan's 5, or the replay data's own names
+print(f"Models from {args.models}/, labels: {', '.join(LABELS)}")
 typed_truth = None
 offloads = 0
-N_SUMMARY = 7 + len(LABELS) + 4
+N_SUMMARY = 7 + N_SLOTS + 4                               # 16 fields, whatever the labels
 SUMMARY_FIELDS = ["first", "last", "version", "n", "step1", "step2", "step3",
-                  *[f"n_{l}" for l in LABELS], "fails", "msgs", "avg_mA", "avg_ms"]
+                  *count_columns(LABELS), "fails", "msgs", "avg_mA", "avg_ms"]
 SUMMARY_HEADER = ["time", *SUMMARY_FIELDS, "truth"]
 ALERT_HEADER = ["time", "id", "cls", "conf", "step", "truth"]
 
@@ -107,8 +112,8 @@ def handle(client, msg):
         avg_mA, avg_ms = float(p[-2]), float(p[-1])
         first, last, ver, n = ints[:4]
         steps = ints[4:7]
-        counts = ints[7:7 + len(LABELS)]
-        fails, msgs = ints[7 + len(LABELS):]
+        counts = ints[7:7 + N_SLOTS]
+        fails, msgs = ints[7 + N_SLOTS:]
         if n <= 0:
             raise ValueError("summary with n = 0")
         append("summaries.csv", SUMMARY_HEADER,
