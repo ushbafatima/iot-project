@@ -41,9 +41,15 @@ def count_columns(names):
 
 
 def find_port():
-    import glob
-    ports = (glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/cu.usbserial*")
-             + glob.glob("/dev/cu.wchusbserial*") + glob.glob("/dev/ttyACM*") + glob.glob("/dev/ttyUSB*"))
+    """The S3's serial port on Mac, Linux or Windows. Prefers an Espressif USB port (vendor id 0x303A)."""
+    from serial.tools import list_ports
+    ports = [p for p in list_ports.comports() if p.vid is not None]   # real USB devices only
+    s3 = [p for p in ports if p.vid == 0x303A]
+    if s3:
+        return s3[0].device
+    if len(ports) == 1:
+        return ports[0].device
     if not ports:
         raise SystemExit("No S3 found. Plug in the USB C cable and close the Arduino Serial Monitor.")
-    return ports[0]
+    names = ", ".join(f"{p.device} ({p.description})" for p in ports)
+    raise SystemExit(f"Several USB ports: {names}. Pick one, for example:  python record.py COM5")

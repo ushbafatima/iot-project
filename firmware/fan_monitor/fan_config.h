@@ -15,7 +15,7 @@
 #define PIN_SDA        8
 #define PIN_SCL        9
 #define PIN_MIC_OUT    4    // ADC1, keeps working with WiFi on
-#define PIN_MIC_PWR    5    // powers the MAX4466 only when needed
+#define PIN_MIC_PWR    5    // powers the MAX4466 (see MIC_ALWAYS_ON)
 #define PIN_LED_RED    39   // alert, and "recording" in record mode
 #define PIN_LED_GREEN  40   // decided on the board
 #define PIN_LED_CLEAR  41   // asked the laptop
@@ -32,6 +32,13 @@
 #define ACC_N   1000        // 1 second window
 #define MIC_HZ  4000        // mic samples per second
 #define MIC_N   1000        // 0.25 s of sound (step 2)
+
+// Mic power. Measured on the board (firmware/tests/mic_warmup_test): after power on the MAX4466
+// output sits at 3.3 V for about 200 ms and settles at 1.6 V after about 275 ms.
+// The mic itself draws about 0.03 mA, so keeping it on costs far less than keeping the S3
+// awake 300 ms for every mic step. 1 = always on (no wait). 0 = on only for step 2, then wait.
+#define MIC_ALWAYS_ON   1
+#define MIC_WARMUP_MS   350       // only used when MIC_ALWAYS_ON is 0 (275 ms measured + margin)
 
 // =============================================================
 //  Labels (keep the same order in laptop/common.py)

@@ -63,7 +63,7 @@ static bool sensorsBegin() {
   inaOk = ina219.begin(&Wire);
 
   pinMode(PIN_MIC_PWR, OUTPUT);
-  digitalWrite(PIN_MIC_PWR, LOW);
+  digitalWrite(PIN_MIC_PWR, MIC_ALWAYS_ON ? HIGH : LOW);
   analogReadResolution(12);
   return mpuOk;
 }
@@ -86,8 +86,8 @@ static bool captureAccel() {
   return fails < ACC_N / 10;
 }
 
-static void micOn()  { digitalWrite(PIN_MIC_PWR, HIGH); delay(50); }
-static void micOff() { digitalWrite(PIN_MIC_PWR, LOW); }
+static void micOn()  { if (!MIC_ALWAYS_ON) { digitalWrite(PIN_MIC_PWR, HIGH); delay(MIC_WARMUP_MS); } }
+static void micOff() { if (!MIC_ALWAYS_ON) digitalWrite(PIN_MIC_PWR, LOW); }
 
 // 0.25 s of sound, 1,000 samples at 4,000 a second.
 static void captureMic() {
