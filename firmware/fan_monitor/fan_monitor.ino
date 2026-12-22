@@ -18,6 +18,7 @@
 //
 // Serial / MQTT commands:
 //   r  record mode     x  run mode     m  measure     ?  print status
+//   d  demo printout on/off: every window's numbers and each step's answer, on USB only
 //   g  start/stop recording      l0..l4  pick the fault label (record mode)
 //   v1..v5  pick the version
 //   t0.80   rule 1, when to listen (v3: when to ask the laptop)    u0.80  rule 2, when to ask the laptop (v4)
@@ -43,6 +44,7 @@ static int summaryEvery = DEFAULT_SUMMARY_EVERY;
 static int label = 0;
 static bool recording = false;
 static volatile bool measureRequested = false;
+static bool demo = false;                // command d: print every step of every window (for a demo)
 static uint32_t winId = 0;
 static float feat[N_FEAT];
 
@@ -97,7 +99,12 @@ static void sendSummary() {
   for (int i = 0; i < N_LABELS; i++) k += snprintf(msg + k, sizeof(msg) - k, ",%d", sumCls[i]);
   float avgMa = sumMs > 0 ? (float)(sumQ / sumMs) : NAN;
   snprintf(msg + k, sizeof(msg) - k, ",%d,%d,%.2f,%.0f", sumFails, sumMsgs + 1, avgMa, sumMs / sumN);
-  netPublish("fan/summary", msg);
+  bool sent = netPublish("fan/summary", msg);
+  Serial.printf("SUMMARY windows %lu-%lu  v%d  steps 1/2/3: %d/%d/%d  normal %d imbalance %d obstruction %d "
+                "blocked %d off %d  no answer %d  radio %d  %.1f mA  %.0f ms  [%s]\n",
+                (unsigned long)sumFirst, (unsigned long)winId, version, sumSteps[0], sumSteps[1], sumSteps[2],
+                sumCls[0], sumCls[1], sumCls[2], sumCls[3], sumCls[4], sumFails, sumMsgs + 1, avgMa,
+                sumMs / sumN, sent ? "sent to laptop" : "laptop not connected");
   resetSummary();
 }
 
@@ -110,7 +117,10 @@ static bool checkAlert(int cls, float conf, int step) {
     alertPublished = cls;
     char msg[48];
     snprintf(msg, sizeof(msg), "%lu,%d,%.3f,%d", (unsigned long)winId, cls, conf, step);
-    netPublish("fan/alert", msg);
+    bool sent = netPublish("fan/alert", msg);
+    Serial.printf("ALERT window %lu: fan is now %s (conf %.2f, step %d, %d windows agreed)  [%s]\n",
+                  (unsigned long)winId, cls < N_LABELS ? LABELS[cls] : "?", conf, step, ALERT_AGREE,
+                  sent ? "sent to laptop" : "laptop not connected");
     return true;
   }
   return false;
@@ -118,9 +128,9 @@ static bool checkAlert(int cls, float conf, int step) {
 
 static void printStatus() {
   Serial.printf("STATUS mode=%s version=%d t=%.2f u=%.2f learned_t=%.2f learned_u=%.2f summary=%d label=%s "
-                "recording=%d mpu=%d ina=%d models=%d/%d\n",
+                "recording=%d demo=%d mpu=%d ina=%d models=%d/%d\n",
                 mode == MODE_RUN ? "run" : "record", version, ruleT, ruleU, LEARNED_T, LEARNED_U, summaryEvery,
-                LABELS[label], recording, mpuOk, inaOk, MODEL1_READY, MODEL2_READY);
+                LABELS[label], recording, demo, mpuOk, inaOk, MODEL1_READY, MODEL2_READY);
 }
 
 static void handleCommand(const char *cmd) {
@@ -130,7 +140,8 @@ static void handleCommand(const char *cmd) {
     case 'r': mode = MODE_RECORD; recording = false; saveSettings(); leds(0, 0, 0); break;
     case 'x': mode = MODE_RUN; recording = false; saveSettings(); leds(0, 0, 0); wifiBegin(); break;
     case 'm': measureRequested = true; Serial.println("Measure mode: starts after this window"); break;
-    case 'g': recording = !recording; break;
+    case 'g': recording = !recording; beep(recording ? 1 : 2); break;   // same beeps as button 1
+    case 'd': demo = !demo; break;
     case 'l': { int v = atoi(cmd + 1); if (v >= 0 && v < N_LABELS) label = v; } break;
     case 'v': { int v = atoi(cmd + 1); if (v >= 1 && v <= 5) { sendSummary(); version = v; saveSettings(); } } break;
     case 't': { float v = atof(cmd + 1); if (v >= 0 && v <= 1.01f) { ruleT = v; saveSettings(); } } break;
@@ -231,6 +242,25 @@ static void recordWindow() {
   Serial.println();
 }
 
+// ---------- demo printout (command d): every step of every window, on USB only ----------
+static const char *FEAT_NAMES[N_FEAT] = {"sd_x", "sd_y", "sd_z", "p2p_x", "p2p_y", "p2p_z", "zcr_x", "zcr_y",
+                                         "zcr_z", "mag_sd", "mag_p2p", "mag_jerk",
+                                         "mic_rms", "mic_p2p", "mic_zcr", "mic_diff"};
+static void demoNumbers(const char *title, int from, int n) {
+  if (!demo) return;
+  Serial.printf("  %s:", title);
+  for (int i = from; i < from + n; i++) {
+    if (i > from && (i - from) % 6 == 0) Serial.print("\n   ");
+    Serial.printf("  %s %.4g", FEAT_NAMES[i], feat[i]);
+  }
+  Serial.println();
+}
+static void demoStep(const char *what, int cls, float conf, const char *next) {
+  if (!demo) return;
+  Serial.printf("  %-26s %-11s conf %.2f  -> %s\n", what, cls >= 0 && cls < N_LABELS ? LABELS[cls] : "no answer",
+                conf, next);
+}
+
 static void runWindow() {
   uint32_t t0 = millis();
   inaReset();
@@ -245,27 +275,41 @@ static void runWindow() {
   float conf = 0;
   bool fail = false;
 
+  if (demo) Serial.printf("\n--- window %lu  (v%d, t %.2f, u %.2f) ---\n", (unsigned long)winId, version, t, u);
+  demoNumbers("vibration, 12 numbers", 0, N_ACC_FEAT);
+
   if (version == 2) {                                   // every window to the laptop, 12 numbers
     step = 3;
     msgs++;
     fail = !offload(winId, feat, N_ACC_FEAT, cls, conf);
+    demoStep("step 3 laptop (12 numbers)", fail ? -1 : cls, conf, fail ? "no laptop, no answer" : "laptop decided");
   } else {
     cls = model1_predict(feat, &conf);
+    bool climb = version >= 3 && conf < t;
+    demoStep("step 1 tree 1 (vibration)", cls, conf,
+             version == 1 ? "v1 never climbs, decided" : climb ? (version == 3 ? "unsure, ask laptop" : "unsure, listen")
+                                                               : "sure, decided on the board");
     if (version == 3 && conf < t) {                     // straight to the laptop, 12 numbers, no mic
       msgs++;
       int c3; float cf3;
       if (offload(winId, feat, N_ACC_FEAT, c3, cf3)) { cls = c3; conf = cf3; step = 3; }
       else fail = true;
+      demoStep("step 3 laptop (12 numbers)", fail ? -1 : c3, fail ? 0 : cf3,
+               fail ? "no answer, keep tree 1" : "laptop decided");
     } else if (version >= 4 && conf < t) {              // step 2: wake the mic for 0.25 s
       micOn(); captureMic(); micOff();
       micFeatures(feat + N_ACC_FEAT);
+      demoNumbers("mic, 4 numbers (0.25 s)", N_ACC_FEAT, N_MIC_FEAT);
       cls = model2_predict(feat, &conf);
       step = 2;
+      demoStep("step 2 tree 2 (vib + mic)", cls, conf, conf < u ? "still unsure, ask laptop" : "sure, decided on the board");
       if (conf < u) {                                   // step 3: ask the laptop, 16 numbers
         msgs++;
         int c3; float cf3;
         if (offload(winId, feat, N_FEAT, c3, cf3)) { cls = c3; conf = cf3; step = 3; }
         else fail = true;
+        demoStep("step 3 laptop (16 numbers)", fail ? -1 : c3, fail ? 0 : cf3,
+                 fail ? "no answer, keep tree 2" : "laptop decided");
       }
     }
   }
