@@ -3,6 +3,8 @@
 CS-335 Internet of Things, BESE-14AB, Fall 2026.
 Team: Danish Sohail, Ushba Fatima, Anoosheh Arshad, Ahmed Afzal.
 
+**Watch the simulation online:** https://ushbafatima.github.io/iot-project/results/mafaulda/simulation_viewer.html
+
 ## The idea
 
 A small chip (ESP32 S3) on a fan checks its health every second and names its state. Sending everything to a laptop over Wi-Fi is accurate but costs a lot of battery, so the chip climbs a **help ladder** only as far as it needs to:
@@ -39,7 +41,7 @@ On MaFaulDa (579 real machine recordings, turned into what our sensors would rec
 - **Alerts** (the chip's own 3-in-a-row rule): V5 catches every fault in about 3 s, with the fewest false alarms (0.8 per 100 healthy seconds).
 - **Full-system simulation:** a virtual board talks to the real laptop server over real MQTT and gives exactly the same numbers. With the laptop switched off, V5 keeps working and V2 stops.
 
-Everything, with the checks fixed in advance and every limit stated: [results/mafaulda/RESULTS.md](results/mafaulda/RESULTS.md) and [SIMULATION.md](results/mafaulda/SIMULATION.md). To see the system run, open [results/mafaulda/simulation_viewer.html](results/mafaulda/simulation_viewer.html) in a browser.
+Everything, with the checks fixed in advance and every limit stated: [results/mafaulda/RESULTS.md](results/mafaulda/RESULTS.md) and [SIMULATION.md](results/mafaulda/SIMULATION.md). To see the system run, open the [simulation online](https://ushbafatima.github.io/iot-project/results/mafaulda/simulation_viewer.html), or open [results/mafaulda/simulation_viewer.html](results/mafaulda/simulation_viewer.html) in a browser.
 
 ## What's in the repo
 

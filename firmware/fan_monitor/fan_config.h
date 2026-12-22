@@ -8,16 +8,20 @@
 #define MQTT_PORT  1883
 
 // =============================================================
-//  Pins (ESP32 S3 N16R8, all on the left pin row)
+//  Pins (ESP32 S3 N16R8)
+//  Sensors on the left pin row, LEDs and buzzer on the right row.
+//  Never use 35, 36, 37: the N16R8's PSRAM uses them.
 // =============================================================
 #define PIN_SDA        8
 #define PIN_SCL        9
 #define PIN_MIC_OUT    4    // ADC1, keeps working with WiFi on
 #define PIN_MIC_PWR    5    // powers the MAX4466 only when needed
-#define PIN_LED_RED    10   // alert, and "recording" in record mode
-#define PIN_LED_GREEN  11   // decided on the board
-#define PIN_LED_CLEAR  12   // asked the laptop
-#define PIN_BUZZER     13
+#define PIN_LED_RED    39   // alert, and "recording" in record mode
+#define PIN_LED_GREEN  40   // decided on the board
+#define PIN_LED_CLEAR  41   // asked the laptop
+#define PIN_BUZZER     42
+// Buttons are optional: an empty pin reads "not pressed" (pull-up on).
+// Same jobs by typing: g = start/stop recording, l0..l4 = label, v1..v5 = version.
 #define PIN_BTN_REC    15   // record mode: start/stop recording
 #define PIN_BTN_LABEL  16   // record mode: next fault label. run mode: next version
 
