@@ -4,7 +4,7 @@
 // =============================================================
 #define WIFI_SSID  "YourHotspotName"   // phone hotspot, 2.4 GHz
 #define WIFI_PASS  "YourHotspotPassword"
-#define MQTT_HOST  "172.20.10.2"       // your Mac's IP: run  ipconfig getifaddr en0
+#define MQTT_HOST  "192.168.0.10"       // the laptop's IP. Windows: ipconfig (Wi-Fi IPv4). Mac: ipconfig getifaddr en0
 #define MQTT_PORT  1883
 
 // =============================================================
@@ -20,6 +20,7 @@
 #define PIN_LED_GREEN  40   // decided on the board
 #define PIN_LED_CLEAR  41   // asked the laptop
 #define PIN_BUZZER     42
+#define BUZZER_HZ      2700 // our buzzer is passive: it needs a tone, a steady HIGH only clicks
 // Buttons are optional: an empty pin reads "not pressed" (pull-up on).
 // Same jobs by typing: g = start/stop recording, l0..l4 = label, v1..v5 = version.
 #define PIN_BTN_REC    15   // record mode: start/stop recording
@@ -39,6 +40,7 @@
 // awake 300 ms for every mic step. 1 = always on (no wait). 0 = on only for step 2, then wait.
 #define MIC_ALWAYS_ON   1
 #define MIC_WARMUP_MS   350       // only used when MIC_ALWAYS_ON is 0 (275 ms measured + margin)
+#define RADIO_SETTLE_MS 200       // radio kept awake this long before the mic listens (see net.h)
 
 // =============================================================
 //  Labels (keep the same order in laptop/common.py)

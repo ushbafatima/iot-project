@@ -38,6 +38,14 @@ static void onMqtt(char *topic, byte *payload, unsigned int len) {
   }
 }
 
+// The radio's wake-ups during modem sleep put noise on the mic, so it stays awake
+// for the 0.25 s the mic listens (measured: mic p2p 1.1-2.3 V of noise -> 0.3 V).
+static void radioAwake(bool on) {
+  if (!wifiStarted) return;
+  WiFi.setSleep(!on);
+  if (on) delay(RADIO_SETTLE_MS);           // let the last wake-up pass before listening
+}
+
 static void wifiBegin() {
   if (wifiStarted) return;
   wifiStarted = true;

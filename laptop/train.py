@@ -42,6 +42,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", default="data/*.csv", help="which CSV files to train on")
 ap.add_argument("--lam", type=float, default=1500.0, help="cost of one wrong answer, in mJ")
 ap.add_argument("--models", default="models", help="where the laptop's models go")
+ap.add_argument("--overall-only", action="store_true",
+                help="use only the overall shake (mag_*), not the per-axis numbers, so how the sensor sits doesn't matter")
+ap.add_argument("--states", default="", help="train on these states only, e.g. normal,obstruction,off")
 args = ap.parse_args()
 
 names = LABELS
@@ -49,12 +52,23 @@ files = sorted(glob.glob(args.data))
 if not files:
     raise SystemExit(f"No CSV files match {args.data}. Run generate_data.py (software) or record.py (hardware) first.")
 df = pd.concat([pd.read_csv(p).assign(file=p) for p in files], ignore_index=True).dropna()
+if args.states:
+    keep = [names.index(s) for s in args.states.split(",")]
+    df = df[df["label"].isin(keep)].reset_index(drop=True)
+if args.overall_only:
+    # Per-axis numbers change when the sensor tilts a little. Held constant, no tree can split on them,
+    # and the board still sends all 12 numbers in the same order.
+    axis_cols = [c for c in ACC_FEATURES if not c.startswith("mag_")]
+    df[axis_cols] = 0.0
 print(f"{len(df)} windows from {len(files)} file(s)")
 print(df["label"].map(lambda i: names[i]).value_counts().to_string(), "\n")
 
 # ---------- 1. split ----------
-if len(files) >= 3:
-    calib_files = files[-max(1, len(files) // 3):]
+# Whole files are held out only if both sides still have every state in them: otherwise
+# the models would be tested on states they never saw, or t and u learned from one state.
+calib_files = files[-max(1, len(files) // 3):] if len(files) >= 3 else []
+in_calib = df["file"].isin(calib_files)
+if calib_files and set(df["label"]) <= set(df.loc[~in_calib, "label"]) and set(df["label"]) <= set(df.loc[in_calib, "label"]):
     is_calib = df["file"].isin(calib_files)
     print(f"Calibration files (never seen by the models): {', '.join(os.path.basename(f) for f in calib_files)}")
 else:
@@ -118,9 +132,14 @@ for v in VERSIONS:
     print(f"  v{v}  {tt} {uu}   {(pred == yc).mean():6.1%}   {f1:6.3f}    {(step == 1).mean():6.1%}  "
           f"{(step == 2).mean():6.1%}  {(step == 3).mean():6.1%}   {energy.mean():7.0f}")
 
-# Final laptop forests use all the data (the laptop's model isn't what t and u were tuned on)
+# The numbers above are the honest test (models never saw the calibration part).
+# The models that ship are then retrained on ALL the data, so the board and the laptop
+# also know the calibration recordings (usually the newest setup). t and u stay as learned.
+tree1 = M.tree1().fit(df[ACC_FEATURES].values, df["label"].values)
+tree2 = M.tree2().fit(df[FEATURES].values, df["label"].values)
 rf12 = M.forest().fit(df[ACC_FEATURES].values, df["label"].values)
 rf16 = M.forest().fit(df[FEATURES].values, df["label"].values)
+print("\nShipped models retrained on all the data (board trees and laptop forests).")
 
 
 # ---------- 5. export ----------

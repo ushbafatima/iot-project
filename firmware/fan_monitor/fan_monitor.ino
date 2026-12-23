@@ -25,6 +25,7 @@
 //   s60     summary every 60 windows
 
 #include <Preferences.h>
+#include <Ticker.h>
 #include "fan_config.h"
 #include "sensors.h"
 #include "fan_features.h"
@@ -32,6 +33,9 @@
 #include "model_step2.h"
 #include "thresholds.h"
 #include "net.h"
+
+// 0.25 s of sound, with the radio kept quiet (see radioAwake in net.h)
+static void listenMic() { radioAwake(true); micOn(); captureMic(); micOff(); radioAwake(false); }
 
 enum Mode { MODE_RECORD = 0, MODE_RUN = 1 };
 
@@ -60,7 +64,17 @@ static volatile uint32_t btnRecT = 0, btnLabelT = 0;
 void IRAM_ATTR isrRec()   { uint32_t t = millis(); if (t - btnRecT > 250)   { btnRecT = t;   btnRecHit = true; } }
 void IRAM_ATTR isrLabel() { uint32_t t = millis(); if (t - btnLabelT > 250) { btnLabelT = t; btnLabelHit = true; } }
 
+// Red blinks while the board suspects a change that 3 windows haven't confirmed yet.
+// Only the light: the alert rule (checkAlert) is unchanged.
+static Ticker redBlink;
+static void redToggle() { digitalWrite(PIN_LED_RED, !digitalRead(PIN_LED_RED)); }
+static void redSuspect(bool on) {
+  if (on && !redBlink.active()) redBlink.attach_ms(150, redToggle);
+  if (!on) redBlink.detach();
+}
+
 static void leds(bool r, bool g, bool c) {
+  redSuspect(false);
   digitalWrite(PIN_LED_RED, r);
   digitalWrite(PIN_LED_GREEN, g);
   digitalWrite(PIN_LED_CLEAR, c);
@@ -68,8 +82,8 @@ static void leds(bool r, bool g, bool c) {
 
 static void beep(int times, int ms = 70) {
   for (int i = 0; i < times; i++) {
-    digitalWrite(PIN_BUZZER, HIGH); delay(ms);
-    digitalWrite(PIN_BUZZER, LOW);  delay(ms);
+    tone(PIN_BUZZER, BUZZER_HZ); delay(ms);   // a tone works for passive AND active buzzers
+    noTone(PIN_BUZZER);          delay(ms);
   }
 }
 
@@ -117,6 +131,9 @@ static bool checkAlert(int cls, float conf, int step) {
     alertPublished = cls;
     char msg[48];
     snprintf(msg, sizeof(msg), "%lu,%d,%.3f,%d", (unsigned long)winId, cls, conf, step);
+    redSuspect(false);
+    digitalWrite(PIN_LED_RED, cls > 0);                 // light first, so light and beeps change together
+    beep(cls > 0 ? 3 : 1, 250);                         // the alarm: 3 beeps = fault, 1 beep = back to normal
     bool sent = netPublish("fan/alert", msg);
     Serial.printf("ALERT window %lu: fan is now %s (conf %.2f, step %d, %d windows agreed)  [%s]\n",
                   (unsigned long)winId, cls < N_LABELS ? LABELS[cls] : "?", conf, step, ALERT_AGREE,
@@ -137,7 +154,7 @@ static void handleCommand(const char *cmd) {
   while (*cmd == ' ') cmd++;
   if (!*cmd) return;
   switch (cmd[0]) {
-    case 'r': mode = MODE_RECORD; recording = false; saveSettings(); leds(0, 0, 0); break;
+    case 'r': mode = MODE_RECORD; recording = false; saveSettings(); leds(0, 0, 0); wifiBegin(); break;
     case 'x': mode = MODE_RUN; recording = false; saveSettings(); leds(0, 0, 0); wifiBegin(); break;
     case 'm': measureRequested = true; Serial.println("Measure mode: starts after this window"); break;
     case 'g': recording = !recording; beep(recording ? 1 : 2); break;   // same beeps as button 1
@@ -220,16 +237,14 @@ void setup() {
   if (!mpuOk) Serial.println("ERROR: MPU6050 not found at 0x68. Check VCC, GND, SDA (GPIO 8), SCL (GPIO 9).");
   if (!inaOk) Serial.println("Note: INA219 not found at 0x40. Fine for now, energy will show as nan.");
   printStatus();
-  if (mode == MODE_RUN) wifiBegin();
+  wifiBegin();                    // also in record mode: recordings hear the radio like the demo does
 }
 
 static void recordWindow() {
   inaReset();
   captureAccel();
   accelFeatures(feat);
-  micOn();
-  captureMic();
-  micOff();
+  listenMic();
   micFeatures(feat + N_ACC_FEAT);
 
   digitalWrite(PIN_LED_RED, recording);
@@ -297,7 +312,7 @@ static void runWindow() {
       demoStep("step 3 laptop (12 numbers)", fail ? -1 : c3, fail ? 0 : cf3,
                fail ? "no answer, keep tree 1" : "laptop decided");
     } else if (version >= 4 && conf < t) {              // step 2: wake the mic for 0.25 s
-      micOn(); captureMic(); micOff();
+      listenMic();
       micFeatures(feat + N_ACC_FEAT);
       demoNumbers("mic, 4 numbers (0.25 s)", N_ACC_FEAT, N_MIC_FEAT);
       cls = model2_predict(feat, &conf);
@@ -329,9 +344,9 @@ static void runWindow() {
   sumMs += ms;
   if (sumN >= summaryEvery) { sendSummary(); msgs++; }
 
-  bool alert = (cls > 0);
-  leds(alert, step < 3 && cls >= 0, step == 3 && !fail);
-  if (alert) beep(1, 40);
+  bool alert = (alertPublished > 0);                       // red follows the confirmed state, same moment as the beeps
+  leds(alert, step < 3 && cls >= 0, step == 3 && !fail);   // red stays on while the fault lasts
+  redSuspect(cls >= 0 && cls != alertPublished && alertPublished >= 0);  // blink: a change seen, not yet confirmed
 
   // The local log: printed on USB, never sent over WiFi.
   const char *name = (cls >= 0 && cls < N_LABELS) ? LABELS[cls] : "unknown";
@@ -376,7 +391,7 @@ static void runMeasure() {
   for (int i = 0; i < MEASURE_RUNS; i++) {
     inaReset();
     uint32_t t0 = micros();
-    micOn(); captureMic(); micOff(); micFeatures(feat + N_ACC_FEAT); model2_predict(feat, &c);
+    listenMic(); micFeatures(feat + N_ACC_FEAT); model2_predict(feat, &c);
     inaTick();
     double ms = (micros() - t0) / 1000.0;
     q += (double)inaAvg() * ms; tms += ms;
