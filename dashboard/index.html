@@ -2,144 +2,274 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Learn to Offload: Live dashboard</title>
+<meta name="claude:search" content="Live dashboard for a small fan health monitor. A drawn fan spins and shakes with the current state, a field of fine lines streams off it like air, and Wi-Fi messages travel between chip and laptop. Below: how the chip decided, battery use, a comparison of versions V1 to V5, and the message log. Deep petrol green-blue when the fan is healthy, wine red when it has a fault.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{color-scheme:light;--bg:#fff;--ink:#111;--ink2:#6b6b6b;--line:#e2e2e2;--mid:#c4c4c4;--g1:#84b9f3;--g2:#257de0;--g3:#0f4a96;--acc:#f47230;--good:#008a17;--bad:#dc3c3d;--goodbg:#eaf6ec;--badbg:#fdeceb}
+/* The font is a local file, so the page still works on a phone hotspot with no internet. */
+@font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+:root{color-scheme:light;
+  --ground:#2C424B;--state:#DCEBF0;                       /* waiting. .good and .bad on <html> change both */
+  --ink:#08303D;--muted:#4F6B75;--pale:#EAF4F6;--rule:#CBDEE3;--white:#fff;
+  --sky:#C4E7F5;--sky2:#6DBCDD;--sky3:#0A6A8E;             /* light to dark: the three steps, charts, highlights */
+  --good:#3CC79B;--bad:#F0604D;--badText:#B93422;
+  --wide:125%;--body:Archivo,system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --head:72px;--gutter:max(3.4vw,20px);--ease:cubic-bezier(.2,.7,.2,1)}
+:root.good{--ground:#063A4B;--state:#7DEBCB}
+:root.bad{--ground:#5A1624;--state:#FF8F7C}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
-.wrap{max-width:1360px;margin:0 auto;padding:0 max(2.5vw,16px)}
-header{border-bottom:1px solid var(--ink);padding:14px 0 12px}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.grow{flex:1 1 auto}
-h1{font-size:20px;font-weight:700;margin:0;letter-spacing:-.01em}
-.sub{color:var(--ink2);margin:6px 0 0;font-size:14px}
-select,button,input{font:inherit;font-size:15px;min-height:40px;border:1px solid var(--ink);border-radius:0;background:var(--bg);color:var(--ink);padding:0 12px}
-button,select{cursor:pointer}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
-#ws{width:230px}
-.seg{display:inline-flex;border:1px solid var(--ink)}
-.seg button{border:0;min-width:46px}
-.seg button+button{border-left:1px solid var(--ink)}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.conn{display:inline-flex;align-items:center;gap:8px;font-size:14px;white-space:nowrap}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--head) - 1px)}
+body{margin:0;background:var(--white);color:var(--ink);font:16px/1.5 var(--body);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;overflow-x:clip}
+h1,h2,h3,p{margin:0}
+h2,.display{font-stretch:var(--wide);font-weight:640;line-height:1.02;letter-spacing:-.025em}
+h3{font-size:17px;font-weight:640}
+button,select,input{font:inherit;color:inherit}
+button,select,summary{cursor:pointer}
+:focus-visible{outline:3px solid var(--sky2);outline-offset:3px;border-radius:6px}
+.muted{color:var(--muted)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- header: part of the live view, turns white once you scroll ---------- */
+header{position:sticky;top:0;z-index:10;height:var(--head);padding-inline:var(--gutter);background:var(--ground);color:#fff;display:flex;align-items:center;gap:clamp(14px,2.2vw,36px);transition:background-color .7s,color .4s}
+header.past{background:var(--white);color:var(--ink);box-shadow:0 1px 0 var(--rule)}
+.brand{position:relative;height:100%;flex:0 0 216px;overflow:hidden}
+.brand>*{position:absolute;inset:0;display:flex;align-items:center;transition:transform .4s var(--ease);font-stretch:112%;letter-spacing:-.02em}
+.brand h1{font-size:21px;font-weight:680}
+.mini{gap:10px;font-size:19px;font-weight:640;transform:translateY(100%)}
+.mini::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--muted);flex:none}
+.good .mini::before{background:var(--good)}.bad .mini::before{background:var(--bad)}
+.past .brand h1{transform:translateY(-100%)}.past .mini{transform:none}
+nav{display:flex;height:100%;flex:1;gap:clamp(12px,1.9vw,30px)}
+nav a{position:relative;display:flex;align-items:center;color:inherit;opacity:.72;text-decoration:none;font-weight:500;transition:opacity .15s}
+nav a::after{content:"";position:absolute;left:0;right:0;bottom:19px;height:2px;border-radius:2px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .35s var(--ease)}
+nav a:hover,nav a[aria-current]{opacity:1}
+nav a[aria-current]::after{transform:none}
+.seg{display:flex;gap:2px;padding:4px;border-radius:12px;background:rgba(255,255,255,.13)}
+.past .seg{background:var(--pale)}
+.seg button{border:0;background:none;border-radius:9px;min-width:44px;height:36px;font-weight:600;font-size:15px;transition:background .2s}
+.seg button:hover{background:rgba(255,255,255,.14)}.past .seg button:hover{background:var(--sky)}
+.seg button[aria-pressed=true]{background:#fff;color:var(--ink)}.past .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.conn{display:flex;align-items:center;gap:9px;font-size:14px}
+.conn #connText{max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--bad)}
 .conn.on .dot{background:var(--good)}
-main{padding:18px 0 40px}
-.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;border-top:1px solid var(--line);border-left:1px solid var(--line)}
-.cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:16px 18px;min-height:150px}
-.cell h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);margin:0 0 10px}
-.big{font-size:40px;font-weight:700;line-height:1.1;letter-spacing:-.02em}
-#state.good{background:var(--goodbg);border-left:5px solid var(--good)}#state.good .big{color:var(--good)}
-#state.bad{background:var(--badbg);border-left:5px solid var(--bad)}#state.bad .big{color:var(--bad)}
-.muted{color:var(--ink2);font-size:13.5px}
-.num{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px;font-variant-numeric:tabular-nums}
-.kv b{font-weight:600;text-align:right}
-.steps{display:flex;height:26px;border:1px solid var(--ink);margin:6px 0 8px}
-.steps div{height:100%}
-.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px}
-.legend span::before{content:"";display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;background:var(--c)}
-.counts{display:grid;grid-template-columns:110px 1fr 46px;gap:5px 10px;align-items:center;font-size:13.5px;font-variant-numeric:tabular-nums}
-.counts .b{height:12px;background:var(--ink)}
-.counts .b.fault{background:var(--bad)}.counts .b.ok{background:var(--good)}
-.charts{display:grid;grid-template-columns:1fr 1fr;border-left:1px solid var(--line);margin-top:18px}
-.charts .cell{min-height:0}
-.now{float:right;color:var(--ink);font-size:14px;text-transform:none;letter-spacing:0}
-canvas{width:100%;height:150px;display:block}
-.lists{display:grid;grid-template-columns:1.3fr 1fr;border-left:1px solid var(--line);margin-top:18px}
-table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
-th{font-weight:600;text-align:left;color:var(--ink2);font-size:12px;border-bottom:1px solid var(--ink);padding:4px 8px 4px 0}
-td{border-bottom:1px solid var(--line);padding:5px 8px 5px 0}
-td.no{color:var(--bad);font-weight:600}td.wait{color:var(--acc)}
-.scroll{max-height:300px;overflow:auto}
-.empty{color:var(--mid);font-size:14px;padding:8px 0}
-.note{font-size:12.5px;color:var(--ink2);margin-top:8px}
-@media (max-width:900px){.grid,.charts,.lists{grid-template-columns:1fr}}
+.settings{position:relative}
+.settings summary{list-style:none;height:44px;display:flex;align-items:center;font-weight:500;opacity:.85}
+.settings summary:hover,.settings[open] summary{opacity:1;text-decoration:underline;text-underline-offset:5px}
+.settings summary::-webkit-details-marker{display:none}
+.settings>div{position:absolute;right:0;top:calc(100% + 6px);width:310px;background:var(--white);color:var(--ink);border-radius:14px;box-shadow:0 18px 50px rgba(4,30,40,.32);padding:20px;display:grid;gap:6px}
+.settings label{font-size:14px;font-weight:600}
+.settings input,.settings select{width:100%;height:44px;border:1px solid var(--rule);border-radius:9px;background:var(--pale);padding:0 11px;margin-bottom:8px}
+
+/* ---------- demo bar, only with ?demo ---------- */
+#demoBar{background:var(--sky);padding:6px var(--gutter);display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:15px}
+#demoBar[hidden]{display:none}
+#demoBar .seg{background:none;padding:0}
+#demoBar .seg button{height:34px;padding-inline:13px;font-weight:500;font-size:15px}
+#demoBar .seg button:hover{background:rgba(255,255,255,.6)}#demoBar .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
 </style>
 </head>
 <body>
-<header>
-  <div class="wrap">
-    <div class="bar">
-      <h1>Learn to Offload: Live dashboard</h1>
-      <span class="grow"></span>
-      <span class="conn" id="conn"><span class="dot"></span><span id="connText">not connected</span></span>
-      <input id="ws" aria-label="Broker address" spellcheck="false">
-      <select id="labels" aria-label="Fault names">
-        <option value="fan">Our fan (5 states)</option>
-        <option value="mafaulda">MaFaulDa replay (3 states)</option>
-      </select>
-      <div class="seg" id="vers" role="group" aria-label="Version on the board"></div>
-    </div>
-    <p class="sub">The chip only talks when it has to: an <b>alert</b> when the fan's state changes (3 windows in a row agree), a <b>summary</b> every few dozen windows, and a <b>question to the laptop</b> when it is unsure. Silence is normal: it means the chip is deciding on its own. The version buttons send <code>v1</code>…<code>v5</code> to the board.</p>
-  </div>
+<div id="demoBar" hidden><b>Demo data, no board connected.</b><span>Put the fan in this state:</span><div class="seg" id="demoFaults" role="group" aria-label="Demo fan state"></div></div>
+<header id="top">
+  <div class="brand"><h1>Learn to Offload</h1><div class="mini" id="mini" aria-hidden="true">Waiting</div></div>
+  <nav aria-label="Sections"><a href="#live" aria-current="true">Live</a><a href="#decisions">Decisions</a><a href="#energy">Energy</a><a href="#versions">Versions</a><a href="#messages">Messages</a></nav>
+  <div class="seg" id="vers" role="group" aria-label="Version on the board"></div>
+  <span class="conn" id="conn" role="status"><span class="dot"></span><span id="connText">not connected</span></span>
+  <details class="settings" id="settings"><summary>Settings</summary><div>
+    <label for="ws">Broker address</label><input id="ws" spellcheck="false" autocomplete="off">
+    <label for="labels">Fault names</label>
+    <select id="labels"><option value="fan">Our fan (5 states)</option><option value="mafaulda">MaFaulDa replay (3 states)</option></select>
+  </div></details>
 </header>
 
-<main class="wrap">
-  <div class="grid">
-    <div class="cell" id="state">
-      <h2>The fan right now</h2>
-      <div class="big" id="stateName">–</div>
-      <div class="muted" id="stateSince">Waiting for the first alert. It comes once 3 windows in a row agree.</div>
-      <div class="muted" id="stateHow"></div>
-    </div>
-    <div class="cell">
-      <h2>On the board</h2>
-      <div class="num" id="verName">–</div>
-      <div class="muted" id="verDesc">The version shows up with the next summary.</div>
-      <div class="kv" style="margin-top:10px">
-        <span class="muted">Last summary</span><b id="sumWhen">–</b>
-        <span class="muted">Windows in it</span><b id="sumWins">–</b>
-        <span class="muted">Last heard from the board</span><b id="lastHeard">–</b>
-        <span class="muted">Windows checked (all summaries)</span><b id="winTotal">0</b>
-      </div>
-    </div>
-    <div class="cell">
-      <h2>Battery and Wi-Fi (last summary)</h2>
-      <div class="kv">
-        <span class="muted">Battery per window</span><b id="mj">–</b>
-        <span class="muted">Average current</span><b id="ma">–</b>
-        <span class="muted">Time per window</span><b id="ms">–</b>
-        <span class="muted">Wi-Fi messages per 100 windows</span><b id="msgs">–</b>
-        <span class="muted">Laptop didn't answer</span><b id="fails">–</b>
-      </div>
-      <div class="note" id="noMeter"></div>
-    </div>
-    <div class="cell" style="grid-column:span 2">
-      <h2>How the chip decided (last summary)</h2>
-      <div class="steps" id="steps"><div style="flex:1;background:var(--line)"></div></div>
-      <div class="legend" id="stepLegend">
-        <span style="--c:var(--g1)">1 · vibration only</span>
-        <span style="--c:var(--g2)">2 · also listened</span>
-        <span style="--c:var(--g3)">3 · asked the laptop</span>
-      </div>
-    </div>
-    <div class="cell">
-      <h2>What it saw (last summary)</h2>
-      <div class="counts" id="counts"><span class="empty">No summary yet.</span></div>
+<style>
+/* ---------- live ---------- */
+.live{position:relative;display:flex;flex-direction:column;background:var(--ground);color:#fff;transition:background-color .7s;overflow:hidden}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+#state{position:relative;width:32vw;margin-left:var(--gutter);padding-top:clamp(26px,7vh,84px);container-type:inline-size;pointer-events:none}
+#state h2{font:500 18px/1.3 var(--body);letter-spacing:0;opacity:.8}
+#stateName{font-size:min(108px,calc(100cqi/(var(--n,7)*.775)));color:var(--state);margin:12px 0 20px -.03em;letter-spacing:-.045em;transition:color .7s;white-space:nowrap}
+#stateMeans{font-size:clamp(19px,1.6vw,24px);line-height:1.35;max-width:17em;text-wrap:balance}
+.how{margin-top:clamp(20px,4vh,40px);display:grid;gap:6px;opacity:.85}
+.sure{height:6px;border-radius:6px;background:rgba(255,255,255,.2);max-width:300px;margin-bottom:8px}
+.sure i{display:block;height:100%;width:0;border-radius:6px;background:var(--state);transition:width .6s var(--ease),background-color .7s}
+#waveSource{position:absolute;right:var(--gutter);top:14px;font-size:14px;opacity:.75;text-align:right}
+.base{position:relative;margin-top:auto;padding:0 var(--gutter) 22px}
+.wireText{display:flex;justify-content:space-between;gap:24px;font-size:14px;margin:0 0 22px;padding-inline:46px 66px}
+.wireText code{font:13.5px/1.5 var(--mono);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wireText span{white-space:nowrap;opacity:.85}
+.facts{display:grid;grid-template-columns:1.9fr repeat(4,1fr);gap:24px;font-size:14px;line-height:1.35}
+.facts>div{color:rgba(255,255,255,.75)}
+.facts b{display:block;color:#fff;font-size:19px;font-weight:600;margin-top:3px;white-space:nowrap}
+.facts .v{display:flex;align-items:baseline;gap:10px}.facts #verDesc{font-size:16px;color:#fff}
+@media (min-width:1080px){.live{min-height:600px;height:calc(100vh - var(--head) - var(--demo,0px));max-height:1000px}}
+@media (min-width:1080px) and (min-height:680px){.live{position:sticky;top:var(--head)}}
+</style>
+<section class="live" id="live" aria-label="Live">
+  <canvas id="scene" role="img" aria-label="The fan with its vibration on three axes, and Wi-Fi messages between chip and laptop"></canvas>
+  <div id="state">
+    <h2>The fan right now</h2>
+    <div class="display" id="stateName" role="status">Waiting</div>
+    <p id="stateMeans">The first alert comes once 3 windows in a row agree.</p>
+    <div class="how"><div class="sure" id="sure" hidden><i></i></div><div id="stateHow"></div><div id="stateSince"></div></div>
+  </div>
+  <p id="waveSource"></p>
+  <div class="base">
+    <p class="wireText"><code id="lastMsg">No message yet</code><span id="quiet"></span></p>
+    <div class="facts">
+      <div>Version on the board<div class="v"><b id="verName">Not known yet</b><span id="verDesc">shows up with the next summary</span></div></div>
+      <div>Last summary<b id="sumWhen">None yet</b></div>
+      <div>Windows in it<b id="sumWins">None yet</b></div>
+      <div>Last heard from the board<b id="lastHeard">Not yet</b></div>
+      <div>Windows checked in total<b id="winTotal">0</b></div>
     </div>
   </div>
+</section>
 
+<style>
+/* ---------- sections below: they slide up over the live view ---------- */
+main{position:relative;z-index:2;background:var(--white)}
+.band{padding:clamp(60px,9vh,112px) var(--gutter);display:grid;grid-template-columns:minmax(0,310px) minmax(0,1fr);gap:clamp(32px,5vw,88px)}
+.band.alt{background:var(--pale)}
+.band h2{font-size:clamp(31px,2.7vw,41px);margin-bottom:18px;text-wrap:balance}
+.intro p{color:var(--muted);max-width:32em}
+.intro p+p{margin-top:12px}
+.empty{color:var(--muted)}
+/* the ladder */
+.decide{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:clamp(32px,4vw,72px);align-items:end}
+#steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+.step{display:flex;flex-direction:column}
+.pile{display:flex;flex-wrap:wrap-reverse;align-content:flex-start;gap:5px;padding:0 14px 8px;min-height:84px}
+.pile i{width:14px;height:14px;border-radius:50%;background:var(--ink)}
+.tread{padding:18px 18px 20px;border-radius:14px 0 0 0}
+.step:last-child .tread{border-radius:14px 14px 0 0}
+.step:nth-child(1) .tread{height:170px;background:var(--sky)}.step:nth-child(2) .tread{height:240px;background:var(--sky2)}.step:nth-child(3) .tread{height:310px;background:var(--sky3);color:#fff}
+.tread strong{display:block;font:640 40px/1 var(--body);font-stretch:var(--wide);letter-spacing:-.04em;margin:8px 0 10px}
+.tread span{font-size:14px;line-height:1.4;display:block}
+.counts{display:grid;gap:14px;margin-top:18px}
+.counts div{display:grid;grid-template-columns:1fr auto;gap:6px}
+.counts b{font-weight:640}
+.counts u{grid-column:1/-1;height:8px;border-radius:8px;background:var(--pale);text-decoration:none;display:block}
+.counts u i{display:block;height:100%;border-radius:8px;background:var(--bad);transition:width .6s var(--ease)}
+.counts .ok u i{background:var(--good)}
+/* energy */
+.kv{display:grid;grid-template-columns:1fr auto;margin-top:28px;font-size:15px}
+.kv>*{padding:10px 0;border-top:1px solid var(--rule)}
+.kv b{text-align:right;font-weight:640}
+.charts{display:grid;gap:52px}
+.chead{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin-bottom:14px}
+.chead b{flex:none;font-size:20px;font-weight:640;white-space:nowrap}
+.chart{position:relative;height:200px;touch-action:pan-y}
+#cMj{height:270px}
+.chart svg{display:block;width:100%;height:100%;overflow:visible}
+.chart .slide{transition:transform .55s var(--ease)}
+.chart text{font:14px var(--body);fill:var(--muted)}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:#fff;border-radius:9px;font-size:14px;line-height:1.4;padding:9px 12px;white-space:nowrap;opacity:0;transition:opacity .12s}
+.tip b{display:block;font-size:16px}
+</style>
+<main>
+<section class="band" id="decisions">
+  <div class="intro"><h2>How the chip decided</h2>
+    <p>Every second the chip checks one window of vibration. It climbs a step only when it isn't sure, because each step costs more battery.</p>
+    <p>One dot is <span id="dotIs">one window</span> from the last summary.</p></div>
+  <div class="decide">
+    <div id="steps">
+      <div class="step"><div class="pile"></div><div class="tread"><h3>Vibration only</h3><strong>0%</strong><span class="k">No summary yet</span><span>Cheapest step.</span></div></div>
+      <div class="step"><div class="pile"></div><div class="tread"><h3>Also listened</h3><strong>0%</strong><span class="k">No summary yet</span><span>Adds 0.25 s of sound, still on the chip.</span></div></div>
+      <div class="step"><div class="pile"></div><div class="tread"><h3>Asked the laptop</h3><strong>0%</strong><span class="k">No summary yet</span><span>Most expensive, because it uses the radio.</span></div></div>
+    </div>
+    <div><h3>What it saw</h3><div class="counts" id="counts"><span class="empty">Fills in with the first summary.</span></div></div>
+  </div>
+</section>
+
+<section class="band alt" id="energy">
+  <div class="intro"><h2>Battery and Wi-Fi</h2>
+    <p>One Wi-Fi message costs about 75 mJ, a third of a whole window's check. When the chip asks the laptop more often, both lines rise together.</p>
+    <div class="kv">
+      <span class="muted">Battery per window</span><b id="mj">None yet</b>
+      <span class="muted">Average current</span><b id="ma">None yet</b>
+      <span class="muted">Time per window</span><b id="ms">None yet</b>
+      <span class="muted">Wi-Fi messages per 100 windows</span><b id="msgs">None yet</b>
+      <span class="muted">Laptop didn't answer</span><b id="fails">None yet</b>
+    </div>
+    <p id="noMeter" class="muted" style="margin-top:12px;font-size:14px"></p></div>
   <div class="charts">
-    <div class="cell"><h2>Asked the laptop (% of windows, per summary) <b class="now" id="nowLap"></b></h2><canvas id="cLap"></canvas></div>
-    <div class="cell"><h2>Battery per window (mJ, per summary) <b class="now" id="nowMj"></b></h2><canvas id="cMj"></canvas></div>
+    <div><div class="chead"><h3>Battery per window, last 30 summaries</h3><b id="nowMj"></b></div><div class="chart" id="cMj"></div></div>
+    <div><div class="chead"><h3>Windows that asked the laptop, last 30 summaries</h3><b id="nowLap"></b></div><div class="chart" id="cLap"></div></div>
   </div>
+</section>
 
-  <div class="lists">
-    <div class="cell">
-      <h2>Questions to the laptop</h2>
-      <div class="scroll"><table><thead><tr><th>Time</th><th>Window</th><th>Numbers sent</th><th>Laptop's answer</th><th>Sure</th><th>Wait</th></tr></thead>
-      <tbody id="offs"></tbody></table><div class="empty" id="offsEmpty">None yet. The chip asks only when it is unsure.</div></div>
-    </div>
-    <div class="cell">
-      <h2>Alerts</h2>
-      <div class="scroll"><table><thead><tr><th>Time</th><th>Window</th><th>New state</th><th>Decided by</th><th>Sure</th></tr></thead>
-      <tbody id="alerts"></tbody></table><div class="empty" id="alertsEmpty">None yet.</div></div>
+<style>
+/* versions */
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{font-weight:500;text-align:left;color:var(--muted);font-size:14px;padding:0 14px 10px 0;white-space:nowrap}
+td{border-top:1px solid var(--rule);padding:11px 14px 11px 0}
+.vt td{padding-block:19px;vertical-align:middle}
+.vt td:first-child{width:98px;font-size:27px;line-height:1;font-weight:640;font-stretch:var(--wide);letter-spacing:-.04em;padding-left:18px;border-radius:12px 0 0 12px}
+.vt td:last-child,.vt th:last-child{padding-right:18px;border-radius:0 12px 12px 0}
+.vt th:first-child{padding-left:18px}
+.vt .bar{display:grid;grid-template-columns:minmax(80px,1fr) 70px;gap:14px;align-items:center}
+.vt .bar u{height:12px;display:block}
+.vt .bar u i{display:block;height:100%;border-radius:0 6px 6px 0;background:var(--sky3);transition:width .6s var(--ease)}
+.vt tr.cur td{background:var(--sky);border-color:transparent}
+.vt tr.cur+tr td{border-color:transparent}
+.vt small{display:block;font-size:14px}
+.r{text-align:right}
+/* messages */
+.hist{display:flex;gap:3px;height:56px}
+.hist div{padding:16px 0 0 13px;border-radius:8px;font-weight:600;font-size:15px;line-height:1.5;overflow:hidden;white-space:nowrap;background:#FF9C8B;flex-basis:0;min-width:3px}
+.hist div.ok{background:#86E3C6}
+.axis{display:flex;justify-content:space-between;font-size:14px;color:var(--muted);margin-top:8px}
+.logs{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(32px,4vw,64px);margin-top:52px}
+.scroll{max-height:430px;overflow:auto;margin-top:14px}
+.scroll thead th{position:sticky;top:0;background:var(--pale);box-shadow:0 1px 0 var(--ink)}
+.logs td{padding-block:9px;white-space:nowrap}.logs td,.logs th{padding-right:10px}.logs td:last-child,.logs th:last-child{padding-right:4px}
+.tag{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--bad)}.tag.ok{background:var(--good)}
+td.no{color:var(--badText);font-weight:600}
+@keyframes arrive{from{background:var(--sky2)}}
+tr.new td{animation:arrive 1.6s ease-out}
+footer{padding:30px var(--gutter);background:var(--ground);transition:background-color .7s;color:rgba(255,255,255,.8);font-size:14px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 30px;position:relative;z-index:2}
+/* smaller screens */
+@media (max-width:1380px){.logs{grid-template-columns:minmax(0,1fr)}.scroll{max-height:300px}}
+@media (max-width:1320px){.conn #connText{max-width:112px}.brand{flex-basis:176px}.brand h1{font-size:19px}.band{grid-template-columns:minmax(0,260px) minmax(0,1fr)}}
+@media (max-width:1079px){
+  header,header.past{position:static;height:auto;flex-wrap:wrap;padding-block:12px;background:var(--ground);color:#fff}
+  .past .seg{background:rgba(255,255,255,.13)}.past .seg button[aria-pressed=true]{background:#fff;color:var(--ink)}
+  .brand{flex:1 1 180px;height:40px}.past .brand h1{transform:none}.mini{display:none}
+  nav{order:9;flex:1 0 100%;height:44px;overflow-x:auto}nav a{flex:none}nav a::after{bottom:6px}
+  .conn #connText{max-width:240px}html{scroll-padding-top:0}
+  .band{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:1fr 1fr;gap:18px}.facts>div:first-child{grid-column:1/-1}
+  #state{width:auto;margin-inline:var(--gutter);padding-top:20px}#scene{position:relative;inset:auto;order:2;height:500px}.base{order:3;margin:0}#waveSource{position:static;text-align:left;order:1;padding:22px var(--gutter) 0}
+}
+@media (max-width:760px){.decide,.logs{grid-template-columns:minmax(0,1fr)}.tread{padding:14px 11px}.tread strong{font-size:29px}.tread h3{font-size:15px}
+  .settings>div{right:auto;left:0;width:280px}.vt{display:block;overflow-x:auto}.wireText{display:block;padding:0}.wireText code,.wireText span{display:block;white-space:normal;overflow-wrap:anywhere}#scene{height:430px}
+  .step:nth-child(1) .tread{height:210px}.step:nth-child(2) .tread{height:260px}.step:nth-child(3) .tread{height:310px}.pile{padding-inline:8px}.pile i{width:10px;height:10px}}
+</style>
+<section class="band" id="versions">
+  <div class="intro"><h2>Versions side by side</h2>
+    <p>Press V1 to V5 at the top to switch the board. This table fills in from the summaries that arrive while the page is open.</p></div>
+  <table class="vt"><thead><tr><th>Version</th><th>How it decides</th><th style="width:34%">Battery per window</th><th class="r">Asked the laptop</th><th class="r">Windows</th></tr></thead><tbody id="vrows"></tbody></table>
+</section>
+
+<section class="band alt" id="messages">
+  <div class="intro"><h2>What came over Wi-Fi</h2>
+    <p>The chip sends an alert when the fan's state changes, a question when it's unsure, and a summary every few dozen windows. Silence is normal: the chip is deciding on its own.</p></div>
+  <div>
+    <h3 style="margin-bottom:12px">Fan state over time</h3>
+    <div class="hist" id="hist"></div><div class="axis" id="histAxis"><span>Starts with the first alert.</span></div>
+    <div class="logs">
+      <div><h3>Questions to the laptop</h3><div class="scroll" tabindex="0" aria-label="Questions to the laptop"><table><thead><tr><th>Time</th><th>Window</th><th>Numbers sent</th><th>Laptop's answer</th><th class="r">Sure</th><th class="r">Wait</th></tr></thead><tbody id="offs"></tbody></table><p class="empty" id="offsEmpty" style="padding:12px 0">None yet. The chip asks only when it is unsure.</p></div></div>
+      <div><h3>Alerts</h3><div class="scroll" tabindex="0" aria-label="Alerts"><table><thead><tr><th>Time</th><th>Window</th><th>New state</th><th>Decided by</th><th class="r">Sure</th></tr></thead><tbody id="alerts"></tbody></table><p class="empty" id="alertsEmpty" style="padding:12px 0">None yet.</p></div></div>
     </div>
   </div>
+</section>
 </main>
+<footer><span>CS-335 Internet of Things, BESE-14AB, Fall 2026</span><span>Danish Sohail, Ushba Fatima, Anoosheh Arshad, Ahmed Afzal</span></footer>
 
+<!-- =====================================================================
+     PART 1: CONNECTION. Copied unchanged from the old dashboard. Don't edit.
+     ===================================================================== -->
 <script>
 'use strict';
 // ---------------- settings ----------------
@@ -240,81 +370,384 @@ function onMessage(topic, text) {
 }
 function trimOffloads() { while (S.offloads.size > 100) S.offloads.delete(S.offloads.keys().next().value); }
 
-// ---------------- drawing ----------------
-function draw() {
-  const a = S.state;
-  const st = $('state');
-  st.classList.toggle('good', !!a && a.cls === 0); st.classList.toggle('bad', !!a && a.cls !== 0);
-  if (a) {
-    $('stateName').textContent = a.cls === 0 ? 'Healthy (normal)' : `Fault: ${name(a.cls)}`;
-    $('stateSince').textContent = `since ${clock(a.t)} (${ago(a.t)})`;
-    $('stateHow').textContent = `decided at window #${a.id} by ${STEP[a.step] || 'step ' + a.step}, ${Math.round(100 * a.conf)}% sure`;
+</script>
+
+<!-- =====================================================================
+     PART 2: THE LOOK. Only reads S, and never sends anything.
+     ===================================================================== -->
+<script>
+'use strict';
+const DEMO = q.has('demo') || document.documentElement.hasAttribute('data-demo');
+const CALM = matchMedia('(prefers-reduced-motion:reduce)');
+const MEANS = {normal: 'Spinning evenly, with nothing in the way.', imbalance: 'One side is heavier, so the fan shakes once every turn.',
+  obstruction: 'A blade is hitting something once every turn.', blocked: "Air can't get through, so the flow is rough.",
+  off: "The fan isn't turning.", misalignment: 'The shaft is out of line, so it shakes twice every turn.'};
+const stateKey = () => S.state ? name(S.state.cls) : 'waiting';
+const pct = v => Math.round(100 * v) + '%';
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const byVersion = {};            // totals per version, for the side by side table
+const ui = {feat: null, last: null, packets: []};
+
+// Listen in on each message after the connection code has handled it.
+const handleMessage = onMessage;
+onMessage = (topic, text) => {
+  const before = S.summaries[S.summaries.length - 1];
+  handleMessage(topic, text);
+  const f = text.trim().split(',');
+  ui.last = {t: Date.now(), topic, text: text.trim()};
+  if (topic === 'fan/features') {
+    ui.feat = {t: Date.now(), id: +f[0], v: f.slice(2).map(Number)};
+    send(1, `question #${f[0]}`, '#A9E2FA');
+  } else if (topic === 'fan/verdict') send(-1, `answer: ${name(+f[1])}`, '#A9E2FA');
+  else if (topic === 'fan/alert') send(1, `alert: ${name(+f[1])}`, +f[1] === 0 ? '#7DEBCB' : '#FF8F7C');
+  else if (topic === 'fan/summary') {
+    send(1, 'summary', '#fff');
+    const s = S.summaries[S.summaries.length - 1];
+    if (s && s !== before) {
+      const v = byVersion[s.version] ||= {n: 0, lap: 0, mJ: 0, mN: 0};
+      v.n += s.n; v.lap += s.steps[2];
+      if (Number.isFinite(s.mJ)) { v.mJ += s.mJ * s.n; v.mN += s.n; }
+    }
   }
-  const s = S.summaries[S.summaries.length - 1];
+};
+function send(dir, label, color) { if (!ui.quietStart) ui.packets.push({dir, label, color, p: 0}); if (ui.packets.length > 8) ui.packets.shift(); }
+
+// ---------------- text, tables and charts ----------------
+let queued = false;
+function draw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
+const seen = {};                 // redraw a part only when its data changed
+const changed = (k, sig) => seen[k] === sig ? false : (seen[k] = sig, true);
+const put = (id, text) => { const e = $(id); if (e.textContent !== text) e.textContent = text; };
+
+function render() {
+  const a = S.state, s = S.summaries[S.summaries.length - 1], names = labels.join();
+  document.documentElement.classList.toggle('good', !!a && a.cls === 0); document.documentElement.classList.toggle('bad', !!a && a.cls !== 0);
+  if (a) {
+    const n = a.cls === 0 ? 'Healthy' : cap(name(a.cls));
+    put('stateName', n); put('mini', n); $('stateName').style.setProperty('--n', Math.max(n.length, 5.5));
+    put('stateMeans', MEANS[name(a.cls)] || '');
+    $('sure').hidden = false; $('sure').firstChild.style.width = pct(a.conf);
+    put('stateHow', `${pct(a.conf)} sure, decided at window #${a.id} by ${STEP[a.step] || 'step ' + a.step}`);
+    put('stateSince', `Since ${clock(a.t)} (${ago(a.t)})`);
+  }
   if (s || S.requested) {
     const v = S.requested || s.version;
-    $('verName').textContent = `V${v}`;
-    $('verDesc').textContent = S.requested ? `asked for V${v}: confirmed by the next summary` : VDESC[v] || '';
+    put('verName', `V${v}`); put('verDesc', S.requested ? 'asked for, confirmed by the next summary' : VDESC[v] || '');
   }
-  $('lastHeard').textContent = S.lastHeard ? ago(S.lastHeard) : '–';
-  $('winTotal').textContent = S.winTotal.toLocaleString();
+  put('lastHeard', S.lastHeard ? ago(S.lastHeard) : 'Not yet');
+  put('winTotal', S.winTotal.toLocaleString());
   document.querySelectorAll('#vers button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (S.requested || (s && s.version)))));
-  if (s) {
-    $('sumWhen').textContent = clock(s.t);
-    $('sumWins').textContent = `#${s.first}–#${s.last} (${s.n})`;
-    $('mj').textContent = Number.isFinite(s.mJ) ? `${s.mJ.toFixed(0)} mJ` : '–';
-    $('ma').textContent = Number.isFinite(s.mA) ? `${s.mA.toFixed(1)} mA` : '–';
-    $('ms').textContent = `${s.ms.toFixed(0)} ms`;
-    $('msgs').textContent = (100 * s.msgs / s.n).toFixed(1);
-    // a question that got no answer is not counted as step 3 (fan_monitor.ino): questions = step 3 + fails
-    $('fails').textContent = `${s.fails} of ${s.steps[2] + s.fails} questions`;
-    $('noMeter').textContent = Number.isFinite(s.mA) ? '' : 'No power meter on the board (INA219 not wired), so no energy reading.';
-    const tot = s.n || 1, cols = ['var(--g1)', 'var(--g2)', 'var(--g3)'];
-    $('steps').innerHTML = s.steps.map((k, i) => k ? `<div title="${k} windows" style="flex:${k};background:${cols[i]}"></div>` : '').join('');
-    $('stepLegend').innerHTML = ['1 · vibration only', '2 · also listened', '3 · asked the laptop']
-      .map((t, i) => `<span style="--c:${cols[i]}">${t}: <b>${Math.round(100 * s.steps[i] / tot)}%</b> (${s.steps[i]})</span>`).join('');
-    const top = Math.max(1, ...s.counts);
-    $('counts').innerHTML = s.counts.map((k, i) => i < labels.length || k ? `<span>${esc(name(i))}</span>
-      <div><div class="b ${i === 0 ? 'ok' : 'fault'}" style="width:${100 * k / top}%"></div></div><span style="text-align:right">${k}</span>` : '').join('');
+  if (ui.last) {
+    put('lastMsg', `${ui.last.topic}  ${ui.last.text}`);
+    const sec = Math.round((Date.now() - ui.last.t) / 1000);
+    put('quiet', sec < 2 ? 'Message just arrived' : sec > 150 ? `Nothing for ${Math.floor(sec / 60)} min, check that the board is on` : `Wi-Fi quiet for ${sec} s, the chip is deciding alone`);
   }
-  const offs = [...S.offloads.values()].reverse();
-  $('offsEmpty').style.display = offs.length ? 'none' : '';
-  $('offs').innerHTML = offs.slice(0, 50).map(o => {
-    const late = o.cls === null && Date.now() - o.t > NO_ANSWER_MS;
-    const ans = o.cls !== null ? esc(name(o.cls)) : late ? 'no answer' : 'waiting…';
-    return `<tr><td>${clock(o.t)}</td><td>#${o.id}</td><td>${o.n} (${o.n > 12 ? 'vibration + sound' : 'vibration'})</td>
-      <td class="${late ? 'no' : o.cls === null ? 'wait' : ''}">${ans}</td><td>${o.conf !== null ? Math.round(100 * o.conf) + '%' : '–'}</td>
-      <td>${o.wait !== null ? o.wait + ' ms' : '–'}</td></tr>`;
-  }).join('');
-  $('alertsEmpty').style.display = S.alerts.length ? 'none' : '';
-  $('alerts').innerHTML = S.alerts.map(x => `<tr><td>${clock(x.t)}</td><td>#${x.id}</td>
-    <td style="color:${x.cls === 0 ? 'var(--good)' : 'var(--bad)'};font-weight:600">${esc(name(x.cls))}</td>
-    <td>${STEP[x.step] || x.step}</td><td>${Math.round(100 * x.conf)}%</td></tr>`).join('');
-  chart($('cLap'), S.summaries.map(x => 100 * x.steps[2] / (x.n || 1)), v => v.toFixed(0) + '%', 100, $('nowLap'));
-  chart($('cMj'), S.summaries.map(x => x.mJ), v => v.toFixed(0) + ' mJ', 0, $('nowMj'));
+  if (!$('conn').classList.contains('on') && !DEMO) put('quiet', 'Not connected to the broker, retrying');
+  const real = ui.feat && a && ui.feat.t >= a.t;
+  put('waveSource', real ? `Vibration drawn from the numbers in question #${ui.feat.id}, slowed down`
+    : a ? `Typical pattern for ${name(a.cls)}. The chip sends its numbers only when it asks.` : 'Waiting for the board');
+
+  if (s && changed('sum', s.t + '/' + s.last + names)) {
+    put('sumWhen', clock(s.t)); put('sumWins', `#${s.first} to #${s.last}`);
+    const ok = Number.isFinite(s.mJ);
+    put('mj', ok ? `${s.mJ.toFixed(0)} mJ` : 'No reading'); put('ma', ok ? `${s.mA.toFixed(1)} mA` : 'No reading');
+    put('ms', `${s.ms.toFixed(0)} ms`); put('msgs', (100 * s.msgs / s.n).toFixed(1));
+    // a question that got no answer is not counted as step 3 (fan_monitor.ino): questions = step 3 + fails
+    put('fails', `${s.fails} of ${s.steps[2] + s.fails} questions`);
+    put('noMeter', ok ? '' : 'No power meter on the board (INA219 not wired), so no energy reading.');
+    ladder(s);
+    const top = Math.max(1, ...s.counts);
+    if (!$('counts').querySelector('u') || changed('cn', names)) { seen.cn = names; $('counts').innerHTML = s.counts.map((k, i) => i < labels.length || k ? `<div class="${i ? '' : 'ok'}"><span>${esc(name(i))}</span><b></b><u><i style="width:0"></i></u></div>` : '<div hidden></div>').join(''); $('counts').offsetWidth; }
+    [...$('counts').children].forEach((d, i) => { if (d.hidden) return; d.querySelector('b').textContent = s.counts[i]; d.querySelector('i').style.width = 100 * s.counts[i] / top + '%'; });
+  }
+  const cur = S.requested || (s && s.version);
+  if (changed('ver', cur + JSON.stringify(byVersion))) versions(cur);
+  charts();
+  logs(names);
+  history(names);
 }
 
-function chart(cv, vals, fmt, fixedTop, nowEl) {
-  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
-  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
-  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const ok = vals.filter(Number.isFinite);
-  g.font = '12px Inter, system-ui, sans-serif'; g.fillStyle = '#6b6b6b';
-  if (!ok.length) { if (nowEl) nowEl.textContent = ''; g.fillText(vals.length ? 'no reading (no power meter)' : 'no summary yet', 0, 20); return; }
-  const top = fixedTop || Math.max(...ok) * 1.15 || 1, L = 4, R = w - 60, T = 10, B = h - 18;
-  g.strokeStyle = '#e2e2e2'; g.lineWidth = 1; g.beginPath(); g.moveTo(L, B + .5); g.lineTo(R, B + .5); g.stroke();
-  g.fillText('0', R + 6, B + 4); g.fillText(fmt(top), R + 6, T + 8);   // the scale, right of the plot
-  const x = i => L + (KEEP <= 1 ? 0 : (R - L) * (i + KEEP - vals.length) / (KEEP - 1));
-  const y = v => B - (B - T) * v / top;
-  g.strokeStyle = '#257de0'; g.lineWidth = 2; g.beginPath();
-  let started = false;
-  vals.forEach((v, i) => { if (!Number.isFinite(v)) { started = false; return; } started ? g.lineTo(x(i), y(v)) : g.moveTo(x(i), y(v)); started = true; });
-  g.stroke();
-  vals.forEach((v, i) => { if (Number.isFinite(v)) { g.fillStyle = '#257de0'; g.beginPath(); g.arc(x(i), y(v), 3.5, 0, 7); g.fill(); } });
-  const last = vals[vals.length - 1];
-  if (nowEl) nowEl.textContent = Number.isFinite(last) ? `now ${fmt(last)}` : '';
+function ladder(s) {
+  const per = Math.max(1, Math.ceil(s.n / 90)), cols = [...document.querySelectorAll('.step')];
+  put('dotIs', per === 1 ? 'one window' : `${per} windows`);
+  cols.forEach((c, i) => {
+    c.querySelector('strong').textContent = pct(s.steps[i] / (s.n || 1));
+    c.querySelector('.k').textContent = `${s.steps[i]} of ${s.n} windows`;
+    c.querySelector('.pile').innerHTML = '<i></i>'.repeat(Math.ceil(s.steps[i] / per));
+  });
+  if (CALM.matches || ui.quietStart) return;
+  // every dot starts on the ground and climbs only as far as its window had to
+  const tread = cols.map(c => c.querySelector('.tread').getBoundingClientRect());
+  let k = 0;
+  cols.forEach((c, i) => c.querySelectorAll('.pile i').forEach(d => {
+    const r = d.getBoundingClientRect(), at = j => `translate(${tread[j].left + 24 - r.left}px,${tread[j].top - 24 - r.top}px)`;
+    const path = [{transform: `translate(${tread[0].left - 30 - r.left}px,${tread[0].top - 24 - r.top}px)`, opacity: 0}];
+    for (let j = 0; j < i; j++) path.push({transform: at(j), opacity: 1});
+    path.push({transform: 'none', opacity: 1});
+    d.animate(path, {duration: 420 + 380 * i, delay: 14 * k++, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards'});
+  }));
 }
 
+function versions(cur) {
+  const avg = v => byVersion[v] && byVersion[v].mN ? byVersion[v].mJ / byVersion[v].mN : NaN;
+  const top = Math.max(1, ...[1, 2, 3, 4, 5].map(avg).filter(Number.isFinite));
+  $('vrows').innerHTML = [1, 2, 3, 4, 5].map(v => { const d = byVersion[v], m = avg(v);
+    return `<tr class="${v === cur ? 'cur' : ''}"><td>V${v}</td><td>${cap(VDESC[v])}${v === cur ? '<small>On the board now</small>' : ''}</td>
+      <td>${Number.isFinite(m) ? `<div class="bar"><u><i style="width:${100 * m / top}%"></i></u><b>${m.toFixed(0)} mJ</b></div>` : `<span class="muted">${d ? 'No power meter' : 'Not run yet'}</span>`}</td>
+      <td class="r">${d ? pct(d.lap / d.n) : ''}</td><td class="r">${d ? d.n.toLocaleString() : ''}</td></tr>`; }).join('');
+}
+
+function logs(names) {
+  const offs = [...S.offloads.values()].reverse().slice(0, 50), late = o => o.cls === null && Date.now() - o.t > NO_ANSWER_MS;
+  $('offsEmpty').hidden = offs.length > 0; $('alertsEmpty').hidden = S.alerts.length > 0;
+  if (changed('offs', names + offs.map(o => o.id + '/' + o.cls + late(o)).join())) {
+    const newest = seen.offTop; seen.offTop = offs.length ? offs[0].t : 0;
+    $('offs').innerHTML = offs.map(o => `<tr class="${newest && o.t > newest ? 'new' : ''}"><td>${clock(o.t)}</td><td>#${o.id}</td><td>${o.n}${o.n > 12 ? ', with sound' : ', vibration'}</td>
+      <td class="${late(o) ? 'no' : ''}">${o.cls !== null ? `<i class="tag ${o.cls === 0 ? 'ok' : ''}"></i>${esc(name(o.cls))}` : late(o) ? 'no answer' : 'waiting…'}</td>
+      <td class="r">${o.conf !== null ? pct(o.conf) : ''}</td><td class="r">${o.wait !== null ? o.wait + ' ms' : ''}</td></tr>`).join('');
+  }
+  if (changed('alerts', names + S.alerts.map(x => x.id + '/' + x.t).join())) {
+    const newest = seen.alTop; seen.alTop = S.alerts.length ? S.alerts[0].t : 0;
+    $('alerts').innerHTML = S.alerts.map(x => `<tr class="${newest && x.t > newest ? 'new' : ''}"><td>${clock(x.t)}</td><td>#${x.id}</td>
+      <td><i class="tag ${x.cls === 0 ? 'ok' : ''}"></i><b>${esc(name(x.cls))}</b></td><td>${STEP[x.step] || x.step}</td><td class="r">${pct(x.conf)}</td></tr>`).join('');
+  }
+}
+
+function history() {
+  if (!S.alerts.length) return;
+  const W = $('hist').clientWidth, now = Date.now(), oldest = S.alerts[S.alerts.length - 1].t, from = Math.max(oldest, now - 600000);
+  const parts = S.alerts.map((x, i) => ({x, a: Math.max(x.t, from), b: i ? S.alerts[i - 1].t : now})).filter(p => p.b > from).reverse();
+  $('hist').innerHTML = parts.map(p => { const share = (p.b - p.a) / (now - from || 1), n = esc(name(p.x.cls));
+    return `<div class="${p.x.cls === 0 ? 'ok' : ''}" style="flex-grow:${Math.max(1, p.b - p.a)}" title="${n}, from ${clock(p.x.t)}">${share * W > n.length * 9 + 22 ? n : ''}</div>`; }).join('');
+  $('histAxis').innerHTML = `<span>${clock(from)}</span><span>Now</span>`;
+}
+
+function charts() {
+  const sig = S.summaries.length + '/' + (S.summaries.length ? S.summaries[S.summaries.length - 1].t : 0);
+  const v = S.summaries, mj = v.map(x => x.mJ), ok = mj.filter(Number.isFinite), hi = Math.max(...ok, 1) * 1.12;
+  lineChart('cMj', sig, mj, x => x.toFixed(0) + ' mJ', Math.ceil(hi / 50) * 50, 'nowMj', 'No reading, because the board has no power meter.');
+  lineChart('cLap', sig, v.map(x => 100 * x.steps[2] / (x.n || 1)), x => x.toFixed(0) + '%', 100, 'nowLap');
+}
+const hover = {};
+function lineChart(id, sig, vals, fmt, top, nowId, none) {
+  const el = $(id), w = el.clientWidth, h = el.clientHeight;
+  if (!w || !changed(id, sig + '/' + w)) return;
+  const ok = vals.some(Number.isFinite), last = vals[vals.length - 1];
+  put(nowId, Number.isFinite(last) ? `Now ${fmt(last)}` : '');
+  if (!ok) { el.innerHTML = `<p class="empty">${vals.length && none ? none : 'Starts with the first summary.'}</p>`; return; }
+  const L = 2, R = w - 62, T = 8, B = h - 8, gap = (R - L) / (KEEP - 1);
+  const x = i => L + gap * (i + KEEP - vals.length), y = v => B - (B - T) * Math.min(v, top) / top;
+  const runs = []; let run = null;
+  vals.forEach((v, i) => { if (!Number.isFinite(v)) { run = null; return; } if (!run) runs.push(run = []); run.push([x(i), y(v)]); });
+  const pts = r => r.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  el.innerHTML = `<svg role="img" aria-label="${esc(nowId === 'nowMj' ? 'Battery per window' : 'Share of windows that asked the laptop')}, latest ${Number.isFinite(last) ? fmt(last) : 'no reading'}">
+    <clipPath id="${id}c"><rect x="0" y="-8" width="${R + 9}" height="${h + 16}"/></clipPath>
+    ${[0, .5, 1].map(k => `<line x1="${L}" x2="${R}" y1="${y(top * k)}" y2="${y(top * k)}" stroke="${k ? '#CBDEE3' : '#08303D'}"/><text x="${R + 14}" y="${y(top * k) + 5}">${fmt(top * k)}</text>`).join('')}
+    <g clip-path="url(#${id}c)"><g class="slide">${runs.map(r => `<polygon points="${r[0][0]},${B} ${pts(r)} ${r[r.length - 1][0]},${B}" fill="#C4E7F5" fill-opacity=".75"/><polyline points="${pts(r)}" fill="none" stroke="#0A6A8E" stroke-width="2.5" stroke-linejoin="round"/>`).join('')}
+    ${Number.isFinite(last) ? `<circle cx="${x(vals.length - 1)}" cy="${y(last)}" r="7" fill="#0A6A8E" stroke="#fff" stroke-width="3"/>` : ''}</g></g>
+    <g class="cross" style="display:none"><line y1="${T}" y2="${B}" stroke="#08303D"/><circle r="5" fill="#08303D"/></g></svg><div class="tip"></div>`;
+  if (vals.length > 1 && !CALM.matches && !ui.quietStart) {        // the line moves along as a new summary comes in
+    const g = el.querySelector('.slide'); g.style.transition = 'none'; g.style.transform = `translateX(${gap}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.style.transform = '';
+  }
+  hover[id] = px => {
+    const cross = el.querySelector('.cross'), tip = el.querySelector('.tip');
+    const i = px === null ? -1 : Math.max(0, Math.min(vals.length - 1, Math.round((px - L) / gap) - KEEP + vals.length)), s = S.summaries[i];
+    if (!s || !Number.isFinite(vals[i])) { cross.style.display = 'none'; tip.style.opacity = 0; return; }
+    cross.style.display = ''; cross.children[0].setAttribute('x1', x(i)); cross.children[0].setAttribute('x2', x(i)); cross.children[1].setAttribute('cx', x(i)); cross.children[1].setAttribute('cy', y(vals[i]));
+    tip.innerHTML = `<b>${fmt(vals[i])}</b>${clock(s.t)}, V${s.version}<br>#${s.first} to #${s.last}`;
+    tip.style.opacity = 1; tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, x(i) + (x(i) > w / 2 ? -tip.offsetWidth - 14 : 14))) + 'px';
+  };
+}
+for (const id of ['cMj', 'cLap']) {
+  $(id).addEventListener('pointermove', e => hover[id] && hover[id](e.clientX - $(id).getBoundingClientRect().left));
+  $(id).addEventListener('pointerleave', () => hover[id] && hover[id](null));
+}
+
+// ---------------- the live scene: fan, vibration, Wi-Fi line ----------------
+const scene = $('scene'), g = scene.getContext('2d');
+// Shapes from laptop/sim_signals.py: height per axis, wavelength (px), second harmonic, knock, roughness, turning speed
+const SHAPE = {
+  normal: {amp: [.2, .19, .1], lam: 62, h2: 0, knock: 0, rough: .05, spin: 1}, imbalance: {amp: [.86, .8, .3], lam: 62, h2: 0, knock: 0, rough: .04, spin: 1},
+  obstruction: {amp: [.22, .2, .1], lam: 62, h2: 0, knock: .85, rough: .06, spin: .92}, blocked: {amp: [.2, .2, .12], lam: 74, h2: .2, knock: 0, rough: .42, spin: .8},
+  misalignment: {amp: [.42, .4, .34], lam: 62, h2: .9, knock: 0, rough: .05, spin: 1}, off: {amp: [0, 0, 0], lam: 62, h2: 0, knock: 0, rough: .035, spin: 0},
+  waiting: {amp: [0, 0, 0], lam: 62, h2: 0, knock: 0, rough: 0, spin: 0}};
+const N = 1600, PX = 95;         // samples kept per axis, pixels per second
+const buf = [0, 1, 2].map(() => new Float32Array(N)), mark = new Uint8Array(N);
+const live = {amp: [0, 0, 0], lam: 62, h2: 0, knock: 0, rough: 0, spin: 0}, noise = [0, 0, 0];
+let headAt = 0, phase = 0, turn = 0, carry = 0, sdTop = .05;
+
+function target() {
+  const t = SHAPE[stateKey()] || SHAPE.normal, f = ui.feat;
+  if (!f || !S.state || f.t < S.state.t || f.v.length < 9 || !f.v.every(Number.isFinite)) return t;
+  // a question carries real numbers: spread per axis sets the height, zero crossings the pitch, peak to spread the knocks
+  sdTop = Math.max(sdTop, f.v[0], f.v[1], f.v[2]);
+  const crest = f.v[3] / (f.v[0] || 1);
+  return {...t, amp: [0, 1, 2].map(i => Math.min(.9, .95 * Math.sqrt(f.v[i] / sdTop) * (stateKey() === 'off' ? .1 : 1))),
+    lam: Math.max(18, Math.min(130, 62 * .17 / Math.max(f.v[6], .02))), knock: Math.max(t.knock * .6, Math.min(.8, Math.max(0, crest - 7) / 8))};
+}
+function sample(t) {
+  const e = .035;
+  for (const k of ['lam', 'h2', 'knock', 'rough']) live[k] += (t[k] - live[k]) * e;
+  phase += 2 * Math.PI / live.lam;
+  const turnPart = (phase % (2 * Math.PI)) / (2 * Math.PI), hit = Math.exp(-turnPart * 9) * Math.sin(turnPart * 42);
+  headAt = (headAt + 1) % N;
+  for (let i = 0; i < 3; i++) {
+    live.amp[i] += (t.amp[i] - live.amp[i]) * e;
+    noise[i] = noise[i] * .55 + (Math.random() - .5) * .9;
+    const p = phase + [0, Math.PI / 2, .6][i];
+    buf[i][headAt] = live.amp[i] * (Math.sin(p) * (1 - .45 * live.h2) + live.h2 * .6 * Math.sin(2 * p)) + live.knock * [1, .65, .42][i] * hit + noise[i] * live.rough;
+  }
+  mark[headAt] = !S.state ? 0 : S.state.cls === 0 ? 1 : 2;
+}
+
+const css = getComputedStyle(document.documentElement), white = a => `rgba(255,255,255,${a})`;
+function drawFan(cx, cy, R, key, tint) {
+  const shake = key === 'imbalance' ? .035 * R : key === 'misalignment' ? .02 * R : key === 'obstruction' ? .014 * R : 0;
+  const a = turn * (key === 'misalignment' ? 2 : 1), F = R * 1.13, c = R * .2;
+  g.save(); g.translate(cx + Math.cos(a) * shake, cy + Math.sin(a) * shake);
+  // frame, duct and screw holes
+  g.beginPath(); g.roundRect(-F, -F, 2 * F, 2 * F, c); g.fillStyle = tint; g.fill(); g.fillStyle = white(.1); g.fill(); g.lineWidth = 1.5; g.strokeStyle = white(.7); g.stroke();
+  for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.arc(x * F * .85, y * F * .85, R * .07, 0, 7); g.fillStyle = 'rgba(0,0,0,.35)'; g.fill(); g.lineWidth = 1; g.strokeStyle = white(.55); g.stroke(); }
+  g.beginPath(); g.arc(0, 0, R, 0, 7); g.fillStyle = 'rgba(0,0,0,.42)'; g.fill(); g.strokeStyle = white(.4); g.stroke();
+  g.strokeStyle = white(.13); g.lineWidth = R * .05;
+  for (let i = 0; i < 4; i++) { const b = Math.PI / 4 + i * Math.PI / 2; g.beginPath(); g.moveTo(Math.cos(b) * R * .3, Math.sin(b) * R * .3); g.lineTo(Math.cos(b + .25) * R * .99, Math.sin(b + .25) * R * .99); g.stroke(); }
+  // seven blades, lit from the top left
+  const r0 = R * .33, r1 = R * .955, wide = 2 * Math.PI / 7 * .8, sweep = .62, P = (r, t) => [Math.cos(t) * r, Math.sin(t) * r];
+  for (let i = 0; i < 7; i++) {
+    const t = turn + i * 2 * Math.PI / 7, lit = .5 + .5 * Math.cos(t + sweep + wide / 2 + 2.2);
+    const [x0, y0] = P(r0, t), [x1, y1] = P(r1, t + sweep), [x2, y2] = P(r1, t + sweep + wide), [x3, y3] = P(r0, t + wide * .95);
+    const gr = g.createLinearGradient(x1, y1, x2, y2); gr.addColorStop(0, white(.6 + .38 * lit)); gr.addColorStop(1, white(.16 + .26 * lit));
+    g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(...P(r1 * .72, t + sweep * .25), x1, y1); g.arc(0, 0, r1, t + sweep, t + sweep + wide); g.quadraticCurveTo(...P(r1 * .72, t + wide + sweep * .25), x3, y3);
+    g.closePath(); g.fillStyle = gr; g.fill();
+  }
+  if (key === 'imbalance') { g.beginPath(); g.arc(...P(r1 * .78, turn + sweep + wide * .5), R * .085, 0, 7); g.fillStyle = '#F0604D'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); }
+  // hub, with a paint mark that shows the turning
+  g.beginPath(); g.arc(0, 0, R * .36, 0, 7); g.fillStyle = tint; g.fill(); g.fillStyle = white(.12); g.fill(); g.strokeStyle = white(.7); g.lineWidth = 1.5; g.stroke();
+  g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, R * .285, turn, turn + .8); g.strokeStyle = css.getPropertyValue('--state'); g.lineWidth = R * .035; g.stroke(); g.lineCap = 'butt';
+  if (key === 'obstruction') { g.save(); g.rotate(-.78); g.fillStyle = '#F0604D'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(R * .72, -R * .035, R * .62, R * .07, R * .02); g.fill(); g.stroke(); g.restore(); }
+  if (key === 'blocked') {       // a card over the lower half stops the air
+    g.beginPath(); g.roundRect(-F * 1.05, R * .1, 2.1 * F, F * 1.02, R * .06); g.globalAlpha = .94; g.fillStyle = tint; g.fill(); g.globalAlpha = 1; g.strokeStyle = '#FF8F7C'; g.lineWidth = 2; g.stroke();
+    g.save(); g.clip(); g.lineWidth = 1.5; g.globalAlpha = .5; g.beginPath(); for (let x = -3 * F; x < 2 * F; x += R * .13) { g.moveTo(x, F * 1.2); g.lineTo(x + F * 1.3, -F * .1); } g.stroke(); g.restore();
+  }
+  g.restore();
+}
+
+const LINES = 37, OFF = '#FF8F7C', FINE = '#7DEBCB', IDLE = '#DCEBF0';
+const air = Array.from({length: 34}, () => ({x: Math.random(), i: Math.floor(Math.random() * LINES), v: .7 + Math.random() * .7}));
+let prev = 0;
+function paint(now) {
+  const dt = Math.min(.05, (now - prev) / 1000 || 0); prev = now;
+  const w = scene.clientWidth, h = scene.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (!w || !h) return;
+  if (scene.width !== Math.round(w * dpr) || scene.height !== Math.round(h * dpr)) { scene.width = Math.round(w * dpr); scene.height = Math.round(h * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const key = stateKey(), t = target(), big = innerWidth >= 1080, gut = $('state').offsetLeft, tint = getComputedStyle($('live')).backgroundColor;
+  carry += dt * PX; while (carry >= 1) { sample(t); carry--; }
+  live.spin += (t.spin - live.spin) * Math.min(1, dt * 1.6); turn += dt * live.spin * 3.6;
+  const wire = big ? document.querySelector('.base').offsetTop - 34 : h - 58, top = big ? 44 : 24, bottom = wire - 50, mid = (top + bottom) / 2, tall = bottom - top;
+  const R = Math.min(tall * .4, w * (big ? .132 : .19)), cx = big ? w * .47 : gut + R * 1.16, x0 = cx + R * 1.13;
+
+  // The air: every line is a mix of the X, Y and Z vibration, newest at the fan.
+  const paintAt = g.createLinearGradient(x0, 0, w, 0), len = w - x0, col = m => m === 2 ? OFF : m === 1 ? FINE : IDLE;
+  let m0 = mark[headAt]; paintAt.addColorStop(0, col(m0));
+  for (let k = 1; k < len; k++) { const m = mark[(headAt - k + N) % N]; if (m !== m0) { const p = Math.min(1, k / len); paintAt.addColorStop(p, col(m0)); paintAt.addColorStop(Math.min(1, p + .012), col(m)); m0 = m; } }
+  const open = k => { const e = Math.min(1, k / (len * .55)); return e * e * (3 - 2 * e); };
+  const at = (i, k) => { const u = i / (LINES - 1) * 2, lo = Math.min(1, Math.floor(u)), mix = u - lo, j = (headAt - k + N) % N;
+    const v = buf[lo][j] * (1 - mix) + buf[lo + 1][j] * mix, o = open(k);
+    return mid + (i / (LINES - 1) - .5) * (R * 1.7 + (tall * .8 - R * 1.7) * o) - Math.max(-1.1, Math.min(1.1, v)) * tall * (.05 + .055 * o); };
+  g.strokeStyle = paintAt; g.lineJoin = 'round';
+  for (let i = 0; i < LINES; i++) {
+    const axis = i % ((LINES - 1) / 2) === 0; g.lineWidth = axis ? 2.6 : 1; g.globalAlpha = axis ? 1 : .42;
+    g.beginPath(); g.moveTo(x0 - 4, at(i, 0)); for (let k = 0; k + carry < len + 4; k += 2) g.lineTo(x0 + k + carry, at(i, k)); g.stroke();
+  }
+  // specks carried by the air: they stop when the fan stops
+  g.fillStyle = '#fff'; g.globalAlpha = .9;
+  for (const p of air) { p.x += dt * p.v * live.spin * PX * 1.7 / len; if (p.x > 1) { p.x = 0; p.i = Math.floor(Math.random() * LINES); } const k = Math.floor(p.x * len); g.globalAlpha = .9 * Math.min(1, live.spin * 1.5); g.beginPath(); g.arc(x0 + k, at(p.i, k), 2.1, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  // axis names on the right edge
+  g.font = '600 14px Archivo,sans-serif'; g.textAlign = 'right';
+  ['X axis', 'Y axis', 'Z axis'].forEach((n, i) => { const y = mid + (i / 2 - .5) * tall * .8, tw = g.measureText(n).width, x = w - (big ? gut : 14); g.fillStyle = tint; g.beginPath(); g.roundRect(x - tw - 20, y - 14, tw + 20, 28, 14); g.fill(); g.strokeStyle = white(.45); g.lineWidth = 1; g.stroke(); g.fillStyle = '#fff'; g.fillText(n, x - 10, y + 5); });
+
+  drawFan(cx, mid, R, key, tint);
+  // the vibration sensor, taped to the frame
+  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x0 - R * .15, mid - R * .13, R * .2, R * .26, 4); g.fill(); g.fillStyle = tint; g.fillRect(x0 - R * .09, mid - R * .05, R * .08, R * .1);
+
+  // the Wi-Fi line: flat while the chip decides alone
+  const a = gut, b = w - gut, cap1 = wire + (big ? 49 : 36); g.strokeStyle = white(.4); g.lineWidth = 1.5; g.beginPath();
+  const xs = ui.packets.map(p => a + 44 + (b - a - 100) * (p.dir > 0 ? p.p : 1 - p.p));
+  for (let x = a + 36; x <= b - 48; x += 3) { let y = wire; for (const px of xs) { const d = (x - px) / 30; if (Math.abs(d) < 3) y -= Math.sin((x - px) / 5) * 11 * Math.exp(-d * d * 2); } x === a + 36 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
+  ui.packets.forEach((p, i) => {
+    const x = xs[i]; g.fillStyle = p.color; g.beginPath(); g.arc(x, wire, 8, 0, 7); g.fill();
+    if (!xs.some((o, j) => j > i && Math.abs(o - x) < 140)) { g.font = '600 15px Archivo,sans-serif'; g.textAlign = x < a + 100 ? 'left' : x > b - 110 ? 'right' : 'center'; g.fillStyle = '#fff'; g.fillText(p.label, x, wire - 20); }
+    p.p += dt / 1.6;
+  });
+  ui.packets = ui.packets.filter(p => p.p < 1);
+  g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+  g.beginPath(); g.roundRect(a + 3, wire - 11, 22, 22, 3); g.rect(a + 9, wire - 5, 10, 10);
+  for (const d of [-6, 0, 6]) { g.moveTo(a + 14 + d, wire - 11); g.lineTo(a + 14 + d, wire - 16); g.moveTo(a + 14 + d, wire + 11); g.lineTo(a + 14 + d, wire + 16); } g.stroke();
+  g.beginPath(); g.roundRect(b - 34, wire - 12, 28, 19, 3); g.moveTo(b - 40, wire + 12); g.lineTo(b, wire + 12); g.stroke();
+  g.font = '14px Archivo,sans-serif'; g.fillStyle = white(.8); g.textAlign = 'left'; g.fillText('Chip', a, cap1); g.textAlign = 'right'; g.fillText('Laptop', b, cap1);
+}
+const stageSeen = () => scrollY < $('live').offsetHeight;
+function loop(now) { if (stageSeen()) paint(now); else prev = now; if (!CALM.matches) requestAnimationFrame(loop); }
+for (let i = 0; i < N; i++) sample(target());
+requestAnimationFrame(loop);
+if (CALM.matches) setInterval(() => { for (let i = 0; i < N; i++) sample(target()); ui.packets = []; paint(performance.now()); }, 1000);
+
+// ---------------- navigation ----------------
+const links = [...document.querySelectorAll('nav a')], parts = links.map(a => document.querySelector(a.hash));
+let current = -1;
+function spy() {
+  const main = document.querySelector('main').getBoundingClientRect().top;
+  document.querySelector('header').classList.toggle('past', main < innerHeight * .45);
+  let k = 0; parts.forEach((p, i) => { if (i && p.getBoundingClientRect().top < innerHeight * .4) k = i; });
+  if (scrollY + innerHeight >= document.documentElement.scrollHeight - 4) k = parts.length - 1;
+  if (k !== current) { current = k; links.forEach((a, i) => i === k ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')); }
+}
+addEventListener('scroll', spy, {passive: true}); addEventListener('resize', spy); spy();
+links[0].addEventListener('click', e => { e.preventDefault(); scrollTo({top: 0}); });     // the live view is pinned, so go to the top
+document.addEventListener('click', e => { if (!$('settings').contains(e.target)) $('settings').open = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('settings').open = false; });
+
+// ---------------- demo data (index.html?demo): no board, no broker ----------------
+function startDemo() {
+  const R = Math.random, D = {id: 0, truth: 0, version: 5, cand: -1, agree: 0, pub: -1, hold: 0, story: true, s: null};
+  const say = (t, m) => onMessage(t, m), blank = () => ({first: D.id + 1, n: 0, st: [0, 0, 0], c: [0, 0, 0, 0, 0], fails: 0, msgs: 0, mJ: 0, ms: 0});
+  const F = {normal: [.0085, .0082, .0048, .19], imbalance: [.036, .035, .011, .17], obstruction: [.0125, .0098, .0062, .27], blocked: [.0112, .0108, .0083, .34], off: [.004, .004, .004, .5], misalignment: [.021, .02, .016, .33]};
+  const summary = () => { const s = D.s; if (!s.n) return; const ms = s.ms / s.n; say('fan/summary', [s.first, D.id, D.version, s.n, ...s.st, ...s.c, s.fails, s.msgs + 1, (s.mJ / s.n / (5 * ms / 1000)).toFixed(2), ms.toFixed(0)].join()); D.s = blank(); };
+  const feats = n => { const f = F[labels[D.truth]] || F.normal, j = v => v * (.88 + R() * .24), sd = f.slice(0, 3).map(j), cr = labels[D.truth] === 'obstruction' ? 11 : 5; return [...sd, ...sd.map(v => v * cr), j(f[3]), j(f[3]), j(f[3]), j(.006), j(.03), j(.004), j(.09), j(.4), j(.3), j(.05)].slice(0, n).map(v => v.toPrecision(4)); };
+  D.s = blank();
+  function windowTick(fast) {
+    D.id++; const v = D.version, r = R();
+    if (D.story && ++D.hold > (D.truth ? 26 : 40)) { D.hold = 0; D.truth = D.truth ? 0 : D.next = (D.next || 0) % (labels.length - 1) + 1; bar(); }
+    const step = v === 1 ? 1 : v === 2 ? 3 : v === 3 ? (r < .85 ? 1 : 3) : v === 4 ? (r < .68 ? 1 : r < .93 ? 2 : 3) : (r < .74 ? 1 : r < .97 ? 2 : 3);
+    const cls = R() < .955 ? D.truth : Math.floor(R() * labels.length), conf = .62 + R() * .36, id = D.id, s = D.s, n = v < 4 ? 12 : 16;
+    if (step === 3) { say('fan/features', [id, n, ...feats(n)].join()); if (fast) say('fan/verdict', `${id},${cls},${conf.toFixed(3)}`); else setTimeout(() => say('fan/verdict', `${id},${cls},${conf.toFixed(3)}`), 18 + R() * 30); }
+    s.n++; s.st[step - 1]++; s.c[cls]++; s.msgs += step === 3 ? 1 : 0; s.mJ += 219 + R() * 14 + (step === 2 ? 28 : step === 3 ? 150 : 0); s.ms += 1010 + R() * 30 + (step === 2 ? 250 : step === 3 ? 90 : 0);
+    if (cls === D.cand) D.agree++; else { D.cand = cls; D.agree = 1; }
+    if (D.agree >= 3 && cls !== D.pub) { D.pub = cls; s.msgs++; say('fan/alert', `${id},${cls},${conf.toFixed(3)},${step}`); }
+    if (s.n >= 20) summary();
+  }
+  const bar = () => { $('demoFaults').innerHTML = labels.map((l, i) => `<button type="button" data-k="${i}" aria-pressed="${i === D.truth}">${l}</button>`).join(''); };
+  $('demoFaults').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { D.truth = +b.dataset.k; D.story = false; bar(); } });
+  $('labels').addEventListener('change', () => { D.truth = 0; D.cand = D.pub = -1; bar(); });
+  client = {close() {}, publish(t, m) { const v = +m.slice(1); setTimeout(() => { summary(); D.version = v; }, 300); return true; }};
+  $('ws').disabled = true; $('conn').classList.add('on'); $('connText').textContent = 'demo data'; $('demoBar').hidden = false; bar();
+  document.documentElement.style.setProperty('--demo', $('demoBar').offsetHeight + 'px');
+  // start with a few minutes already on screen
+  const clockNow = Date.now, t1 = clockNow(), total = 498; ui.quietStart = true;
+  for (let i = 0; i < total; i++) { Date.now = () => t1 - (total - i) * 1000; D.version = i < 80 ? 1 : i < 160 ? 2 : i < 240 ? 3 : i < 340 ? 4 : 5; windowTick(true); }
+  Date.now = clockNow; for (let i = 0; i < N; i++) sample(target());
+  requestAnimationFrame(() => requestAnimationFrame(() => { ui.quietStart = false; }));
+  setInterval(windowTick, 500);
+}
+</script>
+
+<!-- =====================================================================
+     PART 3: CONTROLS. Copied unchanged from the old dashboard. Don't edit.
+     Only the last line differs: ?demo plays demo data in place of connecting.
+     ===================================================================== -->
+<script>
 // ---------------- controls ----------------
 let client;
 function connect() {
@@ -334,7 +767,8 @@ $('ws').addEventListener('change', connect);
 $('labels').addEventListener('change', () => { labels = LABEL_SETS[$('labels').value]; draw(); });
 setInterval(draw, 1000);              // keep "x s ago" and "no answer" up to date
 window.addEventListener('resize', draw);
-connect(); draw();
+if (DEMO) startDemo(); else connect();
+draw();
 </script>
 </body>
 </html>
