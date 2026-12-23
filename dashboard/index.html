@@ -89,6 +89,14 @@ button,select,summary{cursor:pointer}
 .ico{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--axis);color:var(--panel)}
 .ico svg{width:14px;height:14px}
 #kState{border-left:3px solid var(--axis)}
+.fanbox{flex:1;min-height:0;position:relative}
+#fanCv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fancap{flex:none;font-size:12.5px;color:var(--ink2);margin-top:6px;min-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fancap b{color:var(--ink);font-weight:600}
+.split{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:18px}
+.split>.col{display:flex;flex-direction:column;min-height:0}
+.split .ladder{border-left:1px solid var(--line);padding-left:16px;gap:6px}
+.split .ladder .rung .note{white-space:normal}
 .delta{font-size:11.5px;color:var(--ink3);margin-left:4px}
 .prog{height:3px;border-radius:2px;background:var(--panel2);margin-top:7px;overflow:hidden}
 .prog i{display:block;height:100%;width:0;background:var(--ink2);border-radius:2px;transition:width 1s linear}
@@ -238,18 +246,24 @@ tr.new td{animation:arrive 1.4s ease-out}
     <div class="prog" aria-hidden="true"><i id="nextBar"></i></div>
   </section>
 
-  <section class="p c5" aria-label="Energy per window by summary">
+  <section class="p c3" aria-label="The fan">
+    <div class="ph"><h2>The fan</h2><span class="sub" id="fanSub">drawn from the decided state</span></div>
+    <div class="fanbox"><canvas id="fanCv" role="img" aria-label="The fan and its vibration on three axes, drawn from the current state"></canvas></div>
+    <div class="fancap" id="fanCap">Waiting for the first alert</div>
+  </section>
+  <section class="p c4" aria-label="Energy per window by summary">
     <div class="ph"><h2>Energy per window</h2><div class="right"><span class="sub" id="eNote">mJ, last 30 summaries</span><button class="tbl" type="button" data-for="cMj" aria-pressed="false">Table</button></div></div>
     <div class="chart" id="cMj"></div>
   </section>
-  <section class="p c4" aria-label="Where windows were decided">
-    <div class="ph"><h2>Where each window was decided</h2><div class="right"><span class="sub">share per summary</span><button class="tbl" type="button" data-for="cSteps" aria-pressed="false">Table</button></div></div>
-    <div class="legend"><span><i class="sw f1" style="background:var(--s1)"></i>Vibration only</span><span><i class="sw" style="background:var(--s2)"></i>Also listened</span><span><i class="sw" style="background:var(--s3)"></i>Asked the laptop</span></div>
-    <div class="chart" id="cSteps"></div>
-  </section>
-  <section class="p c3" aria-label="Decision ladder">
-    <div class="ph"><h2>Decision ladder</h2><span class="sub">last summary</span></div>
-    <div class="ladder" id="ladder"><p class="empty">Fills in with the first summary.</p></div>
+  <section class="p c5" aria-label="How the chip decided">
+    <div class="ph"><h2>How the chip decided</h2><div class="right"><span class="sub">share per summary</span><button class="tbl" type="button" data-for="cSteps" aria-pressed="false">Table</button></div></div>
+    <div class="split">
+      <div class="col">
+        <div class="legend"><span><i class="sw" style="background:var(--s1)"></i>Vibration only</span><span><i class="sw" style="background:var(--s2)"></i>Also listened</span><span><i class="sw" style="background:var(--s3)"></i>Asked the laptop</span></div>
+        <div class="chart" id="cSteps"></div>
+      </div>
+      <div class="ladder" id="ladder"><p class="empty">Fills in with the first summary.</p></div>
+    </div>
   </section>
 
   <section class="p c4" aria-label="Fan state over time and what the chip saw">
@@ -428,6 +442,7 @@ onMessage = (topic, text) => {
   { const f = text.trim().split(','), id = topic === 'fan/features' ? +f[0] : topic === 'fan/summary' ? +f[1] : NaN;
     if (Number.isFinite(id)) { ui.winId = id; ui.winT = Date.now(); } }
   const pu = $('pulse'); pu.classList.remove('hit'); void pu.offsetWidth; pu.classList.add('hit');   // a visible blink on every message
+  if (topic === 'fan/features') { const f = text.trim().split(','); ui.feat = {t: Date.now(), v: f.slice(2).map(Number)}; }
   if (topic === 'fan/summary') {
     const s = S.summaries[S.summaries.length - 1];
     if (s && s !== before) {
@@ -450,6 +465,9 @@ const ICON = {
   fault: '<svg viewBox="0 0 16 16" fill="none"><path d="M8 3.5v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="8" cy="12.6" r="1.4" fill="currentColor"/></svg>',
   off: '<svg viewBox="0 0 16 16" fill="none"><path d="M8 2.5v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4.6 5a5 5 0 1 0 6.8 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
   wait: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>'};
+const MEANS = {normal: 'Spinning evenly, nothing in the way.', obstruction: 'A blade hits something once every turn.',
+  off: "The fan isn't turning.", imbalance: 'One side is heavier, it shakes once every turn.', blocked: "Air can't get through.",
+  misalignment: 'The shaft is out of line, it shakes twice every turn.'};
 const iconFor = c => c === 0 ? ICON.ok : name(c) === 'off' ? ICON.off : ICON.fault;
 
 function render() {
@@ -466,6 +484,7 @@ function render() {
     $('kState').style.borderLeftColor = `var(--${k})`;
     put('stateHow', `${pct(a.conf)} sure, by ${STEP[a.step] || 'step ' + a.step}, #${a.id}`);
     put('stateSince', `since ${clock(a.t)}`);
+    $('fanCap').innerHTML = `<b>${esc(disp(a.cls))}.</b> ${esc(MEANS[name(a.cls)] || '')}`;
   } else if (!$('stateIco').innerHTML) $('stateIco').innerHTML = ICON.wait;
 
   // version
@@ -683,6 +702,101 @@ function footer() {
   put('lastMsg', `${ui.last.topic}  ${ui.last.text}`);
 }
 
+
+// ---------------- the fan panel ----------------
+// Drawn from the decided state: it spins, wobbles with imbalance, shows the paper strip with obstruction,
+// a card when blocked, and stops when off. Below it, the vibration on X, Y and Z: the typical pattern for the
+// state (from laptop/sim_signals.py), sized by the real numbers whenever the chip asks the laptop.
+const fanCv = $('fanCv'), fg = fanCv.getContext('2d');
+const SHAPE = {
+  normal: {amp: [.2, .19, .1], lam: 30, h2: 0, knock: 0, rough: .05, spin: 1, shake: 0},
+  imbalance: {amp: [.86, .8, .3], lam: 30, h2: 0, knock: 0, rough: .04, spin: 1, shake: .05},
+  obstruction: {amp: [.22, .2, .1], lam: 30, h2: 0, knock: .85, rough: .06, spin: .92, shake: .018},
+  blocked: {amp: [.2, .2, .12], lam: 36, h2: .2, knock: 0, rough: .42, spin: .8, shake: .008},
+  misalignment: {amp: [.42, .4, .34], lam: 30, h2: .9, knock: 0, rough: .05, spin: 1, shake: .03},
+  off: {amp: [0, 0, 0], lam: 30, h2: 0, knock: 0, rough: .035, spin: 0, shake: 0},
+  waiting: {amp: [0, 0, 0], lam: 30, h2: 0, knock: 0, rough: 0, spin: 0, shake: 0}};
+const NB = 900, PXS = 70;                     // samples kept per axis, samples per second on screen
+const buf = [0, 1, 2].map(() => new Float32Array(NB)), live = {amp: [0, 0, 0], lam: 30, h2: 0, knock: 0, rough: 0}, noise = [0, 0, 0];
+let head = 0, phase = 0, carry = 0, sdTop = .05, turn = 0, spin = 0, fanPrev = 0, inkRGB = '232,236,241';
+const fanKey = () => S.state ? name(S.state.cls) : 'waiting';
+function readInk() {
+  const c = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim().replace('#', '');
+  inkRGB = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16)).join(',');
+}
+const ink = a => `rgba(${inkRGB},${a})`;
+const cssVar = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function shapeNow() {
+  const t = SHAPE[fanKey()] || SHAPE.normal, f = ui.feat;
+  if (!f || !S.state || f.t < S.state.t || f.v.length < 9 || !f.v.every(Number.isFinite)) return t;
+  sdTop = Math.max(sdTop, f.v[0], f.v[1], f.v[2]);           // a question carries real numbers: spread per axis sets the height
+  return {...t, amp: [0, 1, 2].map(i => Math.min(.9, .95 * Math.sqrt(f.v[i] / sdTop) * (fanKey() === 'off' ? .1 : 1)))};
+}
+function sample(t) {
+  const e = .035;
+  for (const k of ['lam', 'h2', 'knock', 'rough']) live[k] += (t[k] - live[k]) * e;
+  phase += 2 * Math.PI / live.lam;
+  const part = (phase % (2 * Math.PI)) / (2 * Math.PI), hit = Math.exp(-part * 9) * Math.sin(part * 42);
+  head = (head + 1) % NB;
+  for (let i = 0; i < 3; i++) {
+    live.amp[i] += (t.amp[i] - live.amp[i]) * e;
+    noise[i] = noise[i] * .55 + (Math.random() - .5) * .9;
+    const p = phase + [0, Math.PI / 2, .6][i];
+    buf[i][head] = live.amp[i] * (Math.sin(p) * (1 - .45 * live.h2) + live.h2 * .6 * Math.sin(2 * p)) + live.knock * [1, .65, .42][i] * hit + noise[i] * live.rough;
+  }
+}
+function drawFan(g, cx, cy, R, key, t, accent, panel) {
+  let shake = t.shake * R;
+  g.save(); g.translate(cx + Math.cos(turn) * shake, cy + Math.sin(turn) * shake);
+  const F = R * 1.13, c = R * .2;
+  g.beginPath(); g.roundRect(-F, -F, 2 * F, 2 * F, c); g.fillStyle = ink(.05); g.fill(); g.lineWidth = 1.5; g.strokeStyle = ink(.5); g.stroke();
+  for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.arc(x * F * .85, y * F * .85, R * .07, 0, 7); g.fillStyle = ink(.1); g.fill(); g.lineWidth = 1; g.strokeStyle = ink(.45); g.stroke(); }
+  g.beginPath(); g.arc(0, 0, R, 0, 7); g.fillStyle = ink(.07); g.fill(); g.strokeStyle = ink(.3); g.stroke();
+  g.strokeStyle = ink(.1); g.lineWidth = R * .05;                                  // the 4 struts behind the blades
+  for (let i = 0; i < 4; i++) { const b = Math.PI / 4 + i * Math.PI / 2; g.beginPath(); g.moveTo(Math.cos(b) * R * .3, Math.sin(b) * R * .3); g.lineTo(Math.cos(b + .25) * R * .99, Math.sin(b + .25) * R * .99); g.stroke(); }
+  const r0 = R * .33, r1 = R * .955, wide = 2 * Math.PI / 7 * .8, sweep = .62, P = (r, a) => [Math.cos(a) * r, Math.sin(a) * r];
+  for (let i = 0; i < 7; i++) {                                                     // seven blades, lit from the top left
+    const a = turn + i * 2 * Math.PI / 7, lit = .5 + .5 * Math.cos(a + sweep + wide / 2 + 2.2);
+    const [x0, y0] = P(r0, a), [x1, y1] = P(r1, a + sweep), [x2, y2] = P(r1, a + sweep + wide), [x3, y3] = P(r0, a + wide * .95);
+    const gr = g.createLinearGradient(x1, y1, x2, y2); gr.addColorStop(0, ink(.5 + .4 * lit)); gr.addColorStop(1, ink(.14 + .22 * lit));
+    g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(...P(r1 * .72, a + sweep * .25), x1, y1); g.arc(0, 0, r1, a + sweep, a + sweep + wide);
+    g.quadraticCurveTo(...P(r1 * .72, a + wide + sweep * .25), x3, y3); g.closePath(); g.fillStyle = gr; g.fill();
+  }
+  if (key === 'imbalance') { g.beginPath(); g.arc(...P(r1 * .78, turn + sweep + wide * .5), R * .085, 0, 7); g.fillStyle = accent; g.fill(); g.strokeStyle = panel; g.lineWidth = 2; g.stroke(); }
+  g.beginPath(); g.arc(0, 0, R * .36, 0, 7); g.fillStyle = panel; g.fill(); g.strokeStyle = ink(.6); g.lineWidth = 1.5; g.stroke();   // hub
+  g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, R * .26, turn, turn + .9); g.strokeStyle = accent; g.lineWidth = R * .05; g.stroke(); g.lineCap = 'butt';
+  if (key === 'obstruction') { g.save(); g.rotate(-.78); g.fillStyle = accent; g.strokeStyle = panel; g.lineWidth = 2; g.beginPath(); g.roundRect(R * .72, -R * .035, R * .62, R * .07, R * .02); g.fill(); g.stroke(); g.restore(); }
+  if (key === 'blocked') { g.beginPath(); g.roundRect(-F * 1.05, R * .1, 2.1 * F, F * 1.02, R * .06); g.globalAlpha = .92; g.fillStyle = panel; g.fill(); g.globalAlpha = 1; g.strokeStyle = accent; g.lineWidth = 2; g.stroke(); }
+  g.restore();
+}
+function paintFan(now) {
+  const dt = Math.min(.05, (now - fanPrev) / 1000 || 0); fanPrev = now;
+  const w = fanCv.clientWidth, h = fanCv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (!w || !h) return;
+  if (fanCv.width !== Math.round(w * dpr) || fanCv.height !== Math.round(h * dpr)) { fanCv.width = Math.round(w * dpr); fanCv.height = Math.round(h * dpr); }
+  const g = fg, key = fanKey(), t = shapeNow(), accent = S.state ? cssVar('--' + slot(S.state.cls)) : ink(.45), panel = cssVar('--panel');
+  carry += dt * PXS; while (carry >= 1) { sample(t); carry--; }
+  spin += (t.spin - spin) * Math.min(1, dt * 1.6); turn += dt * spin * 3.6;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  // the vibration on X, Y and Z along the bottom, newest on the right
+  const band = Math.min(20, h * .08), base = h - 3 * band - 2, x0 = 18, len = w - x0;
+  g.font = '600 11px Archivo,sans-serif'; g.textAlign = 'left'; g.lineJoin = 'round';
+  ['X', 'Y', 'Z'].forEach((n, i) => {
+    const mid = base + band * (i + .5);
+    g.fillStyle = ink(.45); g.fillText(n, 0, mid + 4);
+    g.strokeStyle = S.state ? accent : ink(.35); g.globalAlpha = i === 0 ? 1 : .7; g.lineWidth = 1.5; g.beginPath();
+    for (let k = 0; k < len; k += 2) { const v = buf[i][(head - Math.floor((len - k) / 2) + NB * 4) % NB]; const y = mid - Math.max(-1.2, Math.min(1.2, v)) * band * .42; k ? g.lineTo(x0 + k, y) : g.moveTo(x0 + k, y); }
+    g.stroke(); g.globalAlpha = 1;
+  });
+  // the fan above it, as big as the space allows
+  const R = Math.max(20, Math.min(w * .36, (base - 8) * .44));
+  drawFan(g, w / 2, (base - 4) / 2, R, key, t, accent, panel);
+}
+function fanLoop(now) { if (!document.hidden) paintFan(now); else fanPrev = now; requestAnimationFrame(fanLoop); }
+readInk();
+for (let i = 0; i < NB; i++) sample(shapeNow());
+if (CALM.matches) setInterval(() => { for (let i = 0; i < NB; i++) sample(shapeNow()); paintFan(performance.now()); }, 1000); else requestAnimationFrame(fanLoop);
+
 // ---------------- page controls (look only, nothing is sent) ----------------
 document.querySelectorAll('.tbl').forEach(b => b.addEventListener('click', () => {
   ui.table[b.dataset.for] = !ui.table[b.dataset.for]; b.setAttribute('aria-pressed', String(ui.table[b.dataset.for])); b.textContent = ui.table[b.dataset.for] ? 'Chart' : 'Table'; draw();
@@ -692,6 +806,7 @@ document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click
 }));
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
+  if (typeof readInk === 'function') readInk();
   document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
   try { localStorage.setItem('fanTheme', t); } catch (e) { /* file:// in some browsers */ }
   draw();
