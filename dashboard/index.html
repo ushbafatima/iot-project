@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Learn to Offload: Live dashboard</title>
@@ -7,272 +7,255 @@
 <style>
 /* The font is a local file, so the page still works on a phone hotspot with no internet. */
 @font-face{font-family:Archivo;src:url(fonts/archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
-/* Colours: states and ladder steps checked with the dataviz validator (CVD and contrast), dark and light. */
-:root{color-scheme:dark;
-  --page:#0E1116;--panel:#161A21;--panel2:#1D222B;--line:#262C36;--axis:#3A424F;--band:rgba(255,255,255,.035);
-  --ink:#E8ECF1;--ink2:#9AA4B2;--ink3:#6F7988;--bar:#7C8696;
-  --k0:#00a888;--k1:#e76624;--k2:#338ced;--k3:#d28e05;--k4:#e24d8b;      /* states, in the order they are shown */
-  --s1:#5a3fd1;--s2:#8a75ea;--s3:#c4b9f7;                                 /* ladder steps 1, 2, 3 */
-  --good:#0aac23;--bad:#dc3c3d;--focus:#8a75ea;
-  --body:Archivo,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
-:root[data-theme=light]{color-scheme:light;
-  --page:#F2F3F5;--panel:#FFFFFF;--panel2:#F6F7F9;--line:#E7E7E7;--axis:#C2C2C2;--band:rgba(0,0,0,.035);
-  --ink:#191919;--ink2:#5E6570;--ink3:#8A9099;--bar:#8A9099;
-  --k0:#00b894;--k1:#f47230;--k2:#257de0;--k3:#f2a600;--k4:#ee7fac;
-  --s1:#a99af2;--s2:#6a4ce2;--s3:#3f259e;--focus:#6a4ce2}
+:root{color-scheme:light;
+  --ground:#2C424B;--state:#DCEBF0;                       /* waiting. .good and .bad on <html> change both */
+  --ink:#08303D;--muted:#4F6B75;--pale:#EAF4F6;--rule:#CBDEE3;--white:#fff;
+  --sky:#C4E7F5;--sky2:#6DBCDD;--sky3:#0A6A8E;             /* light to dark: the three steps, charts, highlights */
+  --good:#3CC79B;--bad:#F0604D;--badText:#B93422;
+  --wide:125%;--body:Archivo,system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --head:64px;--gutter:max(2.2vw,18px);--ease:cubic-bezier(.2,.7,.2,1)}
+:root.good{--ground:#063A4B;--state:#7DEBCB}
+:root.bad{--ground:#5A1624;--state:#FF8F7C}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;display:flex;flex-direction:column;background:var(--page);color:var(--ink);font:13px/1.4 var(--body);-webkit-font-smoothing:antialiased}
-h1,h2,p{margin:0}
+body{margin:0;background:var(--pale);color:var(--ink);font:15px/1.45 var(--body);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;overflow-x:clip}
+h1,h2,h3,p{margin:0}
+h2,.display{font-stretch:var(--wide);font-weight:640;line-height:1.02;letter-spacing:-.025em}
 button,select,input{font:inherit;color:inherit}
 button,select,summary{cursor:pointer}
-:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
-.num,td,th,.axis text{font-variant-numeric:tabular-nums}
+:focus-visible{outline:3px solid var(--sky2);outline-offset:3px;border-radius:6px}
+.muted{color:var(--muted)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-/* ---------- top bar ---------- */
-.top{flex:none;height:52px;display:flex;align-items:center;gap:18px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;flex:none}
-.brand svg{width:26px;height:26px;color:var(--ink)}
-.brand h1{font-size:15px;font-weight:650;letter-spacing:-.01em;line-height:1.1}
-.brand span{display:block;font-size:11.5px;color:var(--ink3)}
-.sep{width:1px;height:26px;background:var(--line);flex:none}
-.seg{display:flex;gap:2px;padding:3px;border-radius:8px;background:var(--page);border:1px solid var(--line)}
-.seg button{border:0;background:none;border-radius:6px;min-width:38px;height:28px;font-weight:600;font-size:13px;color:var(--ink2)}
-.seg button:hover{background:var(--panel2);color:var(--ink)}
-.seg button[aria-pressed=true]{background:var(--ink);color:var(--panel)}
-.top .lbl{font-size:11.5px;color:var(--ink3);margin-right:-8px}
+/* ---------- header: no menu, everything is on one page ---------- */
+header{position:sticky;top:0;z-index:10;height:var(--head);padding-inline:var(--gutter);background:var(--ground);color:#fff;display:flex;align-items:center;gap:clamp(14px,2vw,30px);transition:background-color .7s,color .4s}
+header.past{background:var(--white);color:var(--ink);box-shadow:0 1px 0 var(--rule)}
+.brand{position:relative;height:100%;flex:0 0 216px;overflow:hidden}
+.brand>*{position:absolute;inset:0;display:flex;align-items:center;transition:transform .4s var(--ease);font-stretch:112%;letter-spacing:-.02em}
+.brand h1{font-size:21px;font-weight:680}
+.mini{gap:10px;font-size:19px;font-weight:640;transform:translateY(100%)}
+.mini::before{content:"";width:14px;height:14px;border-radius:50%;background:var(--muted);flex:none}
+.good .mini::before{background:var(--good)}.bad .mini::before{background:var(--bad)}
+.past .brand h1{transform:translateY(-100%)}.past .mini{transform:none}
 .grow{flex:1}
-.meta{font-size:12px;color:var(--ink2);white-space:nowrap}.meta b{color:var(--ink);font-weight:600}
-.conn{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink2);white-space:nowrap}
-.conn #connText{max-width:230px;overflow:hidden;text-overflow:ellipsis}
-.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 22%,transparent)}
-.conn.on .dot{background:var(--good);box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 22%,transparent)}
+.seg{display:flex;gap:2px;padding:4px;border-radius:12px;background:rgba(255,255,255,.13)}
+.past .seg{background:var(--pale)}
+.seg button{border:0;background:none;border-radius:9px;min-width:44px;height:36px;font-weight:600;font-size:15px;transition:background .2s}
+.seg button:hover{background:rgba(255,255,255,.14)}.past .seg button:hover{background:var(--sky)}
+.seg button[aria-pressed=true]{background:#fff;color:var(--ink)}.past .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.conn{display:flex;align-items:center;gap:9px;font-size:14px}
+.conn #connText{max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--bad)}
+.conn.on .dot{background:var(--good)}
 .settings{position:relative}
-.settings summary{list-style:none;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;color:var(--ink2)}
-.settings summary:hover,.settings[open] summary{background:var(--panel2);color:var(--ink)}
+.settings summary{list-style:none;height:44px;display:flex;align-items:center;font-weight:500;opacity:.85}
+.settings summary:hover,.settings[open] summary{opacity:1;text-decoration:underline;text-underline-offset:5px}
 .settings summary::-webkit-details-marker{display:none}
-.settings>div{position:absolute;right:0;top:calc(100% + 8px);z-index:20;width:300px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.35);padding:16px;display:grid;gap:6px}
-.settings label{font-size:12px;font-weight:600;color:var(--ink2)}
-.settings input,.settings select{width:100%;height:36px;border:1px solid var(--line);border-radius:7px;background:var(--page);padding:0 10px;margin-bottom:8px}
-.settings .seg{width:max-content}
-.settings small{color:var(--ink3);font-size:11.5px;margin-top:6px;line-height:1.45}
+.settings>div{position:absolute;right:0;top:calc(100% + 6px);width:310px;background:var(--white);color:var(--ink);border-radius:14px;box-shadow:0 18px 50px rgba(4,30,40,.32);padding:20px;display:grid;gap:6px}
+.settings label{font-size:14px;font-weight:600}
+.settings input,.settings select{width:100%;height:44px;border:1px solid var(--rule);border-radius:9px;background:var(--pale);padding:0 11px;margin-bottom:8px}
+.settings small{color:var(--muted);font-size:13px;line-height:1.45;margin-top:4px}
 
 /* ---------- demo bar, only with ?demo ---------- */
-#demoBar{flex:none;background:var(--panel2);border-bottom:1px solid var(--line);padding:6px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:12.5px}
+#demoBar{background:var(--sky);padding:6px var(--gutter);display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:15px}
 #demoBar[hidden]{display:none}
-#demoBar .seg button{padding-inline:10px}
+#demoBar .seg{background:none;padding:0}
+#demoBar .seg button{height:34px;padding-inline:13px;font-weight:500;font-size:15px}
+#demoBar .seg button:hover{background:rgba(255,255,255,.6)}#demoBar .seg button[aria-pressed=true]{background:var(--ink);color:#fff}
 
-/* ---------- grid ---------- */
-.grid{flex:1;min-height:0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:auto minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px 16px}
-.p{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;min-height:0;position:relative}
-.ph{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;min-height:22px}
-.ph h2{font-size:11.5px;font-weight:650;letter-spacing:.07em;text-transform:uppercase;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sub{font-size:11.5px;color:var(--ink3);white-space:nowrap}
-.c2{grid-column:span 2}.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}
-.empty{color:var(--ink3);font-size:12.5px;margin:auto 0;text-align:center}
-.tbl{border:1px solid var(--line);background:none;border-radius:6px;font-size:11.5px;color:var(--ink2);height:22px;padding:0 8px;margin-left:8px}
-.tbl:hover,.tbl[aria-pressed=true]{background:var(--panel2);color:var(--ink)}
-.right{display:flex;align-items:center}
+/* ---------- live: the fan, its vibration and the Wi-Fi line ---------- */
+.live{position:relative;display:flex;flex-direction:column;background:var(--ground);color:#fff;transition:background-color .7s;overflow:hidden;height:clamp(420px,50vh,480px)}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+#state{position:relative;width:30vw;margin-left:var(--gutter);padding-top:clamp(16px,3.5vh,40px);container-type:inline-size;pointer-events:none}
+#state h2{font:500 16px/1.3 var(--body);letter-spacing:0;opacity:.8}
+#stateName{font-size:min(72px,calc(100cqi/(var(--n,7)*.775)));color:var(--state);margin:6px 0 10px -.03em;letter-spacing:-.045em;transition:color .7s;white-space:nowrap}
+#stateMeans{font-size:clamp(16px,1.3vw,20px);line-height:1.35;max-width:17em;text-wrap:balance}
+.how{margin-top:clamp(10px,1.8vh,18px);display:grid;gap:2px;opacity:.85;font-size:14px}
+.sure{height:6px;border-radius:6px;background:rgba(255,255,255,.2);max-width:300px;margin-bottom:6px}
+.sure i{display:block;height:100%;width:0;border-radius:6px;background:var(--state);transition:width .6s var(--ease),background-color .7s}
+#waveSource{position:absolute;right:var(--gutter);top:12px;font-size:13px;opacity:.75;text-align:right}
+.base{position:relative;margin-top:auto;padding:0 var(--gutter) 16px}
+.wireText{display:flex;justify-content:space-between;gap:24px;font-size:13px;margin:0 0 14px;padding-inline:46px 66px}
+.wireText code{font:12.5px/1.5 var(--mono);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wireText span{white-space:nowrap;opacity:.85}
+.facts{display:grid;grid-template-columns:1.9fr repeat(4,1fr);gap:20px;font-size:13px;line-height:1.35}
+.facts>div{color:rgba(255,255,255,.75)}
+.facts b{display:block;color:#fff;font-size:17px;font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.facts .v{display:flex;align-items:baseline;gap:10px}.facts #verDesc{font-size:15px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prog{height:3px;border-radius:2px;background:rgba(255,255,255,.18);margin-top:6px;overflow:hidden;max-width:180px}
+.prog i{display:block;height:100%;width:0;background:#fff;border-radius:2px;transition:width 1s linear}
 
-/* KPI strip */
-.kpi{padding:11px 14px 12px}
-.kpi .ph{margin-bottom:6px}
-.kv{font-size:26px;font-weight:620;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
-.kv small{font-size:14px;font-weight:500;color:var(--ink2);margin-left:3px;letter-spacing:0}
-.kd{font-size:12px;color:var(--ink2);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.krow{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
-.spark{width:84px;height:30px;flex:none;overflow:visible}
-.spark polyline{fill:none;stroke:var(--ink2);stroke-width:1.5;stroke-linejoin:round}
-.spark circle{fill:var(--ink)}
-.state{display:flex;align-items:center;gap:9px}
-.ico{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--axis);color:var(--panel)}
-.ico svg{width:14px;height:14px}
-#kState{border-left:3px solid var(--axis)}
-.delta{font-size:11.5px;color:var(--ink3);margin-left:4px}
-.prog{height:3px;border-radius:2px;background:var(--panel2);margin-top:7px;overflow:hidden}
-.prog i{display:block;height:100%;width:0;background:var(--ink2);border-radius:2px;transition:width 1s linear}
-.pulse{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--axis);margin-right:7px;vertical-align:0}
-.pulse.hit{animation:hit 1.2s ease-out}
-@keyframes hit{0%{background:var(--ink);box-shadow:0 0 0 0 color-mix(in srgb,var(--ink) 50%,transparent)}100%{background:var(--axis);box-shadow:0 0 0 9px transparent}}
-
-/* charts */
-.chart{flex:1;min-height:0;position:relative;touch-action:pan-y}
-.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.chart text{font:11.5px var(--body);fill:var(--ink3)}
-.chart .grid line{stroke:var(--line)}.chart .base{stroke:var(--axis)}
-.chart .vband{fill:var(--band)}.chart .vlab{fill:var(--ink2);font-weight:600}
-.chart .line{fill:none;stroke:var(--ink);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.chart .area{fill:var(--ink);opacity:.06}
-.chart .endpt{fill:var(--ink);stroke:var(--panel);stroke-width:2}
-.chart .cross line{stroke:var(--ink2)}.chart .cross circle{fill:var(--ink);stroke:var(--panel);stroke-width:2}
-.chart .col:hover rect,.chart .col.on rect{opacity:.8}
-.f1{fill:var(--s1)}.f2{fill:var(--s2)}.f3{fill:var(--s3)}
-.tip{position:absolute;z-index:5;pointer-events:none;background:var(--ink);color:var(--panel);border-radius:7px;font-size:12px;line-height:1.45;padding:7px 10px;white-space:nowrap;opacity:0;transition:opacity .1s}
-.tip b{display:block;font-size:13px}
-.legend{flex:none;display:flex;gap:14px;font-size:12px;color:var(--ink2);margin:-4px 0 8px}
-.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
-.chart table{width:100%}
-.chart .scrollt{position:absolute;inset:0;overflow:auto}
-
-/* ladder */
-.ladder{flex:1;display:flex;flex-direction:column;justify-content:space-around;gap:10px}
-.rung{display:grid;grid-template-columns:1fr auto;gap:3px 10px;align-items:baseline}
-.rung b{font-size:13px;font-weight:600}.rung .num{font-size:18px;font-weight:620;text-align:right}
-.rung .note{font-size:11.5px;color:var(--ink3)}.rung .cnt{font-size:11.5px;color:var(--ink2);text-align:right}
-.rung .track{grid-column:1/-1;height:8px;border-radius:4px;background:var(--panel2);overflow:hidden}
-.rung .track i{display:block;height:100%;border-radius:4px;transition:width .5s}
-.ladder .foot{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:9px;font-size:12px;color:var(--ink2)}.ladder .foot b{color:var(--ink)}
-
-/* state timeline and counts */
-.tl{display:flex;gap:2px;height:18px}
-.tl div{border-radius:3px;min-width:3px;flex-basis:0}
-.tlLab{display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink3);margin-top:6px}
-.tlKey{display:flex;gap:12px;font-size:12px;color:var(--ink2);margin-top:8px;flex-wrap:wrap}
-.counts{display:grid;gap:9px}
-.cr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 10px;align-items:center;font-size:12.5px}
-.cr .num{font-weight:620;text-align:right}.cr .pc{color:var(--ink3);width:36px;text-align:right;font-size:12px}
-.cr .track{grid-column:1/-1;height:6px;border-radius:3px;background:var(--panel2);overflow:hidden}
-.cr .track i{display:block;height:100%;border-radius:3px;transition:width .5s}
-.nm{display:flex;align-items:center;gap:7px}
-.pip{flex:none;width:9px;height:9px;border-radius:50%}
-.k0{background:var(--k0)}.k1{background:var(--k1)}.k2{background:var(--k2)}.k3{background:var(--k3)}.k4{background:var(--k4)}
-
+/* ---------- the cards ---------- */
+main{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px;padding:16px var(--gutter) 20px}
+.card{background:var(--white);border-radius:14px;padding:14px 18px 16px;display:flex;flex-direction:column;min-height:0;box-shadow:0 1px 0 var(--rule);height:310px}
+.card.r2{height:290px}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c5{grid-column:span 5}
+.ch{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:12px}
+.ch h3{font-size:17px;font-weight:660;font-stretch:108%;letter-spacing:-.01em;white-space:nowrap}
+.ch span,.ch b{font-size:13px;color:var(--muted);white-space:nowrap}.ch b{color:var(--ink);font-size:16px;font-weight:640}
+.empty{color:var(--muted);font-size:14px}
+/* the ladder */
+.decide{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:22px;align-items:end;flex:1}
+#steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+.step{display:flex;flex-direction:column}
+.pile{display:flex;flex-wrap:wrap-reverse;align-content:flex-start;gap:3px;padding:0 8px 6px;min-height:20px}
+.pile i{width:8px;height:8px;border-radius:50%;background:var(--ink)}
+.tread{padding:10px 10px 12px;border-radius:10px 0 0 0}
+.step:last-child .tread{border-radius:10px 10px 0 0}
+.step:nth-child(1) .tread{height:118px;background:var(--sky)}.step:nth-child(2) .tread{height:150px;background:var(--sky2)}.step:nth-child(3) .tread{height:182px;background:var(--sky3);color:#fff}
+.tread span:last-child{display:none}
+.tread h4{margin:0;font-size:13px;font-weight:640;line-height:1.2}
+.tread strong{display:block;font:640 26px/1 var(--body);font-stretch:var(--wide);letter-spacing:-.04em;margin:6px 0 4px}
+.tread span{font-size:12px;line-height:1.35;display:block}
+.counts{display:grid;gap:10px}
+.saw h4{margin:0 0 10px;font-size:13px;font-weight:640}
+.counts div{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:14px}
+.counts b{font-weight:640}
+.counts u{grid-column:1/-1;height:7px;border-radius:7px;background:var(--pale);text-decoration:none;display:block}
+.counts u i{display:block;height:100%;border-radius:7px;background:var(--bad);transition:width .6s var(--ease)}
+.counts .ok u i{background:var(--good)}
+/* energy */
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;margin-bottom:12px}
+.stats div{border-top:1px solid var(--rule);padding-top:6px}
+.stats span{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stats b{display:block;font-size:17px;font-weight:640;white-space:nowrap}
+#noMeter{font-size:12.5px;margin:-6px 0 10px}
+.chart{position:relative;height:130px;touch-action:pan-y;flex:none}
+.card .chart.tall{height:auto;flex:1;min-height:60px}
+.chart svg{display:block;width:100%;height:100%;overflow:visible}
+.chart .slide{transition:transform .55s var(--ease)}
+.chart text{font:13px var(--body);fill:var(--muted)}
+.tip{position:absolute;top:0;z-index:3;pointer-events:none;background:var(--ink);color:#fff;border-radius:9px;font-size:13px;line-height:1.4;padding:8px 11px;white-space:nowrap;opacity:0;transition:opacity .12s}
+.tip b{display:block;font-size:15px}
 /* tables */
-table{width:100%;border-collapse:collapse;font-size:12.5px}
-th{font-weight:600;text-align:left;color:var(--ink3);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:0 8px 7px 0;white-space:nowrap;border-bottom:1px solid var(--line)}
-td{border-bottom:1px solid var(--line);padding:7px 8px 7px 0;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:500;text-align:left;color:var(--muted);font-size:12.5px;padding:0 10px 7px 0;white-space:nowrap}
+td{border-top:1px solid var(--rule);padding:7px 10px 7px 0}
 .r{text-align:right}
-.vt td{padding-block:7px}.vt td:last-child,.vt th:last-child{padding-right:2px}
-.vt td:first-child,.vt th:first-child{padding-left:10px}.vt td:first-child{font-weight:650;width:44px}
-.vt tr.cur td{background:var(--panel2)}.vt tr.cur td:first-child{box-shadow:inset 3px 0 0 var(--ink)}
-.vt .how{color:var(--ink2);font-size:12px;white-space:normal;line-height:1.3}
-.vt .bar{display:grid;grid-template-columns:minmax(28px,1fr) auto;gap:8px;align-items:center;min-width:96px}
-.vt .bar u{height:6px;border-radius:3px;background:var(--panel2);display:block;overflow:hidden}
-.vt .bar u i{display:block;height:100%;background:var(--bar);border-radius:3px;transition:width .5s}
-.vt .bar b{font-weight:600;text-align:right;color:var(--ink)}
-.mute{color:var(--ink3)}
-.tabs{display:flex;gap:2px}
-.tabs button{border:0;background:none;border-radius:6px;height:24px;padding:0 9px;font-size:12px;font-weight:600;color:var(--ink3)}
-.tabs button[aria-selected=true]{background:var(--panel2);color:var(--ink)}
-.tabs span{color:var(--ink3);font-weight:500;margin-left:3px}
-.logwrap{flex:1;min-height:0;overflow:auto}
-.logwrap thead th{position:sticky;top:0;background:var(--panel)}
-td.no{color:var(--k1);font-weight:600}
-td.wait{color:var(--ink3)}
-@keyframes arrive{from{background:var(--panel2)}}
-tr.new td{animation:arrive 1.4s ease-out}
-.foot{font-size:11.5px;color:var(--ink3);margin-top:auto;padding-top:8px}
+.vt td{padding-block:6px;vertical-align:middle}
+.vt td:first-child{width:46px;font-size:18px;line-height:1;font-weight:660;font-stretch:var(--wide);letter-spacing:-.03em;padding-left:10px;border-radius:9px 0 0 9px}
+.vt td:last-child,.vt th:last-child{padding-right:10px;border-radius:0 9px 9px 0}
+.vt th:first-child{padding-left:10px}
+.vt .bar{display:grid;grid-template-columns:minmax(30px,1fr) auto;gap:8px;align-items:center}
+.vt .bar u{height:9px;display:block}
+.vt .bar u i{display:block;height:100%;border-radius:0 5px 5px 0;background:var(--sky3);transition:width .6s var(--ease)}
+.vt tr.cur td{background:var(--sky);border-color:transparent}
+.vt tr.cur+tr td{border-color:transparent}
+.vt small{display:block;font-size:12px;color:var(--muted)}
+.vt .bar b{font-weight:640;white-space:nowrap}
+.vt .how{font-size:13px;line-height:1.3}
+/* messages */
+.hist{display:flex;gap:3px;height:34px}
+.hist div{padding:8px 0 0 9px;border-radius:7px;font-weight:600;font-size:13px;line-height:1.4;overflow:hidden;white-space:nowrap;background:#FF9C8B;flex-basis:0;min-width:3px}
+.hist div.ok{background:#86E3C6}
+.axis{display:flex;justify-content:space-between;font-size:12.5px;color:var(--muted);margin:6px 0 14px}
+.scroll{flex:1;min-height:0;overflow:auto}
+.scroll thead th{position:sticky;top:0;background:var(--white);box-shadow:0 1px 0 var(--ink)}
+.logs td{padding-block:7px;white-space:nowrap}.logs td,.logs th{padding-right:8px}.logs td:last-child,.logs th:last-child{padding-right:4px}
+.tag{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:var(--bad)}.tag.ok{background:var(--good)}
+td.no{color:var(--badText);font-weight:600}
+@keyframes arrive{from{background:var(--sky2)}}
+tr.new td{animation:arrive 1.6s ease-out}
+footer{padding:14px var(--gutter);background:var(--ground);transition:background-color .7s;color:rgba(255,255,255,.8);font-size:13px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 30px}
 
-/* bottom status bar */
-.status{flex:none;height:26px;display:flex;align-items:center;gap:18px;padding:0 16px;border-top:1px solid var(--line);background:var(--panel);font-size:11.5px;color:var(--ink3);white-space:nowrap;overflow:hidden}
-.status code{font:11.5px var(--mono);color:var(--ink2);overflow:hidden;text-overflow:ellipsis}
-
-/* short screens (a projector at 1280 x 720): same grid, fixed row heights, the page scrolls */
-@media (max-height:860px) and (min-width:1181px){html,body{height:auto}.grid{grid-template-rows:auto 310px 340px}}
-/* smaller screens: the page scrolls instead of squeezing */
-@media (max-width:1180px),(max-height:700px){
-  html,body{height:auto}.grid{grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:none;grid-auto-rows:auto}
-  .kpi{grid-column:span 2}.c3,.c4,.c5{grid-column:span 6}
-  .chart{height:240px;flex:none}.logwrap{max-height:320px}.ladder{min-height:220px}
-  .top{flex-wrap:wrap;height:auto;padding-block:8px}
+/* smaller screens */
+@media (max-width:1320px){.conn #connText{max-width:112px}.brand{flex-basis:176px}.brand h1{font-size:19px}.c3,.c4,.c5{grid-column:span 6}}
+@media (max-width:1079px){
+  .card,.card.r2{height:auto}.card .chart.tall{height:180px;flex:none}.scroll{max-height:300px}
+  header,header.past{position:static;height:auto;flex-wrap:wrap;padding-block:12px;background:var(--ground);color:#fff}
+  .past .seg{background:rgba(255,255,255,.13)}.past .seg button[aria-pressed=true]{background:#fff;color:var(--ink)}
+  .brand{flex:1 1 180px;height:40px}.past .brand h1{transform:none}.mini{display:none}
+  .live{height:auto}.facts{grid-template-columns:1fr 1fr;gap:16px}.facts>div:first-child{grid-column:1/-1}
+  #state{width:auto;margin-inline:var(--gutter);padding-top:20px}#scene{position:relative;inset:auto;order:2;height:420px}.base{order:3;margin:0;padding-top:12px}#waveSource{position:static;text-align:left;order:1;padding:18px var(--gutter) 0}
+  .c3,.c4,.c5{grid-column:1/-1}
 }
-@media (max-width:640px){.kpi{grid-column:span 3}.top .lbl,.sep{display:none}}
+@media (max-width:760px){.decide{grid-template-columns:minmax(0,1fr)}.settings>div{right:auto;left:0;width:280px}.vt{display:block;overflow-x:auto}.wireText{display:block;padding:0}.wireText code,.wireText span{display:block;white-space:normal;overflow-wrap:anywhere}#scene{height:360px}}
 </style>
 </head>
 <body>
 <div id="demoBar" hidden><b>Demo data, no board connected.</b><span>Put the fan in this state:</span><div class="seg" id="demoFaults" role="group" aria-label="Demo fan state"></div></div>
-<header class="top">
-  <div class="brand">
-    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="6" stroke="currentColor" stroke-width="1.8"/><circle cx="16" cy="16" r="3" fill="currentColor"/><path d="M16 13c-1-4 1-7 4-7 2 0 2 3-1 5M19 16c4-1 7 1 7 4 0 2-3 2-5-1M16 19c1 4-1 7-4 7-2 0-2-3 1-5M13 16c-4 1-7-1-7-4 0-2 3-2 5 1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-    <div><h1>Learn to Offload</h1><span>Fan health monitor, live</span></div>
-  </div>
-  <div class="sep"></div>
-  <span class="lbl">Version</span>
-  <div class="seg" id="vers" role="group" aria-label="Version on the board"></div>
-  <span class="meta" id="verNote"></span>
+<header id="top">
+  <div class="brand"><h1>Learn to Offload</h1><div class="mini" id="mini" aria-hidden="true">Waiting</div></div>
   <div class="grow"></div>
-  <span class="meta"><i class="pulse" id="pulse" aria-hidden="true"></i>Last heard <b id="lastHeard">not yet</b></span>
+  <div class="seg" id="vers" role="group" aria-label="Version on the board"></div>
   <span class="conn" id="conn" role="status"><span class="dot"></span><span id="connText">not connected</span></span>
-  <span class="meta num" id="clock"></span>
-  <details class="settings" id="settings"><summary aria-label="Settings" title="Settings"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="5" cy="4" r="1.8" fill="var(--panel)" stroke="currentColor" stroke-width="1.4"/><circle cx="11" cy="8" r="1.8" fill="var(--panel)" stroke="currentColor" stroke-width="1.4"/><circle cx="7" cy="12" r="1.8" fill="var(--panel)" stroke="currentColor" stroke-width="1.4"/></svg></summary><div>
+  <details class="settings" id="settings"><summary>Settings</summary><div>
     <label for="ws">Broker address</label><input id="ws" spellcheck="false" autocomplete="off">
-    <label for="labels">States</label>
+    <label for="labels">Fault names</label>
     <select id="labels"><option value="fan">Our fan: healthy, obstruction, off</option><option value="mafaulda">MaFaulDa replay (3 states)</option></select>
-    <label>Theme</label>
-    <div class="seg" id="theme" role="group" aria-label="Theme"><button type="button" data-t="dark">Dark</button><button type="button" data-t="light">Light</button></div>
-    <small>CS-335 Internet of Things, BESE-14AB, Fall 2026. Danish Sohail, Ushba Fatima, Anoosheh Arshad, Ahmed Afzal.</small>
+    <small>The chip only talks when it has to: an alert when the fan's state changes (3 windows in a row agree), a summary every 60 windows, and a question to the laptop when it is unsure. Silence is normal.</small>
   </div></details>
 </header>
 
-<main class="grid">
-  <section class="p kpi c2" id="kState" aria-label="Fan state">
-    <div class="ph"><h2>Fan state</h2><span class="sub" id="stateSince"></span></div>
-    <div class="state"><span class="ico" id="stateIco"></span><span class="kv" id="stateName" role="status">Waiting</span></div>
-    <div class="kd" id="stateHow">First alert after 3 windows agree</div>
-  </section>
-  <section class="p kpi c2">
-    <div class="ph"><h2>Version on the board</h2><span class="sub" id="verWhen"></span></div>
-    <div class="kv" id="verName">–</div>
-    <div class="kd" id="verDesc">Shows up with the next summary</div>
-  </section>
-  <section class="p kpi c2">
-    <div class="ph"><h2>Energy per window</h2></div>
-    <div class="krow"><div class="kv" id="mj">–</div><svg class="spark" id="spMj" aria-hidden="true"></svg></div>
-    <div class="kd"><span id="ma">Last summary</span> <span class="delta" id="mjDelta"></span></div>
-  </section>
-  <section class="p kpi c2">
-    <div class="ph"><h2>Asked the laptop</h2></div>
-    <div class="krow"><div class="kv" id="lap">–</div><svg class="spark" id="spLap" aria-hidden="true"></svg></div>
-    <div class="kd"><span id="fails">Share of windows, last summary</span> <span class="delta" id="lapDelta"></span></div>
-  </section>
-  <section class="p kpi c2">
-    <div class="ph"><h2>Radio messages</h2></div>
-    <div class="krow"><div class="kv" id="msgs">–</div><svg class="spark" id="spMsg" aria-hidden="true"></svg></div>
-    <div class="kd" id="ms">Last summary</div>
-  </section>
-  <section class="p kpi c2">
-    <div class="ph"><h2>Windows checked</h2></div>
-    <div class="kv num" id="winTotal">0</div>
-    <div class="kd"><span id="sumWins">Waiting for the first summary</span><span id="sumWhen" hidden></span></div>
-    <div class="prog" aria-hidden="true"><i id="nextBar"></i></div>
-  </section>
+<section class="live" id="live" aria-label="Live">
+  <canvas id="scene" role="img" aria-label="The fan with its vibration on three axes, and Wi-Fi messages between chip and laptop"></canvas>
+  <div id="state">
+    <h2>The fan right now</h2>
+    <div class="display" id="stateName" role="status">Waiting</div>
+    <p id="stateMeans">The first alert comes once 3 windows in a row agree.</p>
+    <div class="how"><div class="sure" id="sure" hidden><i></i></div><div id="stateHow"></div><div id="stateSince"></div></div>
+  </div>
+  <p id="waveSource"></p>
+  <div class="base">
+    <p class="wireText"><code id="lastMsg">No message yet</code><span id="quiet"></span></p>
+    <div class="facts">
+      <div>Version on the board<div class="v"><b id="verName">Not known yet</b><span id="verDesc">shows up with the next summary</span></div></div>
+      <div>Last summary<b id="sumWhen">None yet</b></div>
+      <div>Next summary<b id="nextSum">Not known yet</b><div class="prog" aria-hidden="true"><i id="nextBar"></i></div></div>
+      <div>Last heard from the board<b id="lastHeard">Not yet</b></div>
+      <div>Windows checked in total<b id="winTotal">0</b></div>
+    </div>
+  </div>
+</section>
 
-  <section class="p c5" aria-label="Energy per window by summary">
-    <div class="ph"><h2>Energy per window</h2><div class="right"><span class="sub" id="eNote">mJ, last 30 summaries</span><button class="tbl" type="button" data-for="cMj" aria-pressed="false">Table</button></div></div>
-    <div class="chart" id="cMj"></div>
-  </section>
-  <section class="p c4" aria-label="Where windows were decided">
-    <div class="ph"><h2>Where each window was decided</h2><div class="right"><span class="sub">share per summary</span><button class="tbl" type="button" data-for="cSteps" aria-pressed="false">Table</button></div></div>
-    <div class="legend"><span><i class="sw f1" style="background:var(--s1)"></i>Vibration only</span><span><i class="sw" style="background:var(--s2)"></i>Also listened</span><span><i class="sw" style="background:var(--s3)"></i>Asked the laptop</span></div>
-    <div class="chart" id="cSteps"></div>
-  </section>
-  <section class="p c3" aria-label="Decision ladder">
-    <div class="ph"><h2>Decision ladder</h2><span class="sub">last summary</span></div>
-    <div class="ladder" id="ladder"><p class="empty">Fills in with the first summary.</p></div>
-  </section>
-
-  <section class="p c4" aria-label="Fan state over time and what the chip saw">
-    <div class="ph"><h2>Fan state over time</h2><span class="sub" id="tlSpan">last 10 min</span></div>
-    <div id="timeline"><p class="empty" style="padding:6px 0">Starts with the first alert.</p></div>
-    <div class="ph" style="margin:16px 0 10px"><h2>What the chip saw</h2><span class="sub" id="cntSub">last summary</span></div>
-    <div class="counts" id="counts"><p class="empty">Fills in with the first summary.</p></div>
-  </section>
-  <section class="p c4" aria-label="Versions compared">
-    <div class="ph"><h2>Versions compared</h2><span class="sub">this session</span></div>
-    <table class="vt"><thead><tr><th>Ver</th><th>How it decides</th><th>Energy per window</th><th class="r">Laptop</th><th class="r">Windows</th></tr></thead><tbody id="vrows"></tbody></table>
-    <p class="foot">Rows fill in from the summaries that arrive while this page is open.</p>
-  </section>
-  <section class="p c4" aria-label="Event log">
-    <div class="ph"><h2>Event log</h2><div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-tab="q">Questions<span id="nQ"></span></button><button type="button" role="tab" aria-selected="false" data-tab="a">Alerts<span id="nA"></span></button></div></div>
-    <div class="logwrap" tabindex="0" aria-label="Event log">
-      <table id="tQ"><thead><tr><th>Time</th><th>Window</th><th class="r">Numbers</th><th>Laptop's answer</th><th class="r">Sure</th><th class="r">Wait</th></tr></thead><tbody id="offs"></tbody></table>
-      <table id="tA" hidden><thead><tr><th>Time</th><th>Window</th><th>New state</th><th>Decided by</th><th class="r">Sure</th></tr></thead><tbody id="alerts"></tbody></table>
-      <p class="empty" id="logEmpty" style="padding:18px 0">None yet. The chip asks only when it is unsure.</p>
+<main>
+  <section class="card c5" aria-label="How the chip decided">
+    <div class="ch"><h3>How the chip decided</h3><span>last summary, one dot is <span id="dotIs">one window</span></span></div>
+    <div class="decide">
+      <div id="steps">
+        <div class="step"><div class="pile"></div><div class="tread"><h4>Vibration only</h4><strong>0%</strong><span class="k">No summary yet</span><span>Cheapest step.</span></div></div>
+        <div class="step"><div class="pile"></div><div class="tread"><h4>Also listened</h4><strong>0%</strong><span class="k">No summary yet</span><span>+0.25 s of sound.</span></div></div>
+        <div class="step"><div class="pile"></div><div class="tread"><h4>Asked the laptop</h4><strong>0%</strong><span class="k">No summary yet</span><span>Uses the radio.</span></div></div>
+      </div>
+      <div class="saw"><h4>What it saw</h4><div class="counts" id="counts"><span class="empty">Fills in with the first summary.</span></div></div>
     </div>
   </section>
+
+  <section class="card c4" aria-label="Battery and Wi-Fi">
+    <div class="ch"><h3>Battery and Wi-Fi</h3><span>last summary</span></div>
+    <div class="stats">
+      <div><span>Battery per window</span><b id="mj">None yet</b></div>
+      <div><span>Average current</span><b id="ma">None yet</b></div>
+      <div><span>Time per window</span><b id="ms">None yet</b></div>
+      <div><span>Wi-Fi messages per 100</span><b id="msgs">None yet</b></div>
+      <div><span>Laptop didn't answer</span><b id="fails">None yet</b></div>
+    </div>
+    <p id="noMeter" class="muted"></p>
+    <div class="ch" style="margin-bottom:6px"><h3 id="mjTitle" style="font-size:14px">Battery per window</h3><b id="nowMj"></b></div>
+    <div class="chart tall" id="cMj"></div>
+  </section>
+
+  <section class="card c3" aria-label="Versions side by side">
+    <div class="ch"><h3>Versions side by side</h3><span>this session</span></div>
+    <table class="vt"><thead><tr><th>Ver</th><th>Battery per window</th><th class="r">Laptop</th><th class="r">Windows</th></tr></thead><tbody id="vrows"></tbody></table>
+  </section>
+
+  <section class="card r2 c4" aria-label="Windows that asked the laptop">
+    <div class="ch"><h3>Windows that asked the laptop</h3><b id="nowLap"></b></div>
+    <div class="chart tall" id="cLap"></div>
+  </section>
+
+  <section class="card r2 c4 logs" aria-label="Questions to the laptop">
+    <div class="ch"><h3>Questions to the laptop</h3><span>only when the chip is unsure</span></div>
+    <div class="scroll" tabindex="0" aria-label="Questions to the laptop"><table><thead><tr><th>Time</th><th>Window</th><th>Sent</th><th>Answer</th><th class="r">Sure</th><th class="r">Wait</th></tr></thead><tbody id="offs"></tbody></table><p class="empty" id="offsEmpty" style="padding:12px 0">None yet. The chip asks only when it is unsure.</p></div>
+  </section>
+
+  <section class="card r2 c4 logs" aria-label="Alerts">
+    <div class="ch"><h3>Fan state over time</h3><span>alerts</span></div>
+    <div class="hist" id="hist"></div><div class="axis" id="histAxis"><span>Starts with the first alert.</span></div>
+    <div class="scroll" tabindex="0" aria-label="Alerts"><table><thead><tr><th>Time</th><th>Window</th><th>New state</th><th>Decided by</th><th class="r">Sure</th></tr></thead><tbody id="alerts"></tbody></table><p class="empty" id="alertsEmpty" style="padding:12px 0">None yet.</p></div>
+  </section>
 </main>
-<footer class="status"><span id="quiet">Waiting for the board</span><code id="lastMsg"></code></footer>
+<footer><span>CS-335 Internet of Things, BESE-14AB, Fall 2026</span><span>Danish Sohail, Ushba Fatima, Anoosheh Arshad, Ahmed Afzal</span></footer>
 
 <!-- =====================================================================
      PART 1: CONNECTION. Copied unchanged from the old dashboard. Don't edit.
@@ -386,49 +369,49 @@ function trimOffloads() { while (S.offloads.size > 100) S.offloads.delete(S.offl
 'use strict';
 const DEMO = q.has('demo') || document.documentElement.hasAttribute('data-demo');
 const CALM = matchMedia('(prefers-reduced-motion:reduce)');
+const MEANS = {normal: 'Spinning evenly, with nothing in the way.', imbalance: 'One side is heavier, so the fan shakes once every turn.',
+  obstruction: 'A blade is hitting something once every turn.', blocked: "Air can't get through, so the flow is rough.",
+  off: "The fan isn't turning.", misalignment: 'The shaft is out of line, so it shakes twice every turn.'};
+const stateKey = () => S.state ? name(S.state.cls) : 'waiting';
 const pct = v => Math.round(100 * v) + '%';
 const cap = s => s[0].toUpperCase() + s.slice(1);
-const byVersion = {};            // totals per version, for "Versions compared"
-const ui = {last: null, quietStart: false, tab: 'q', table: {}};
-
+const byVersion = {};            // totals per version, for the side by side table
 // The board's models know 3 states: normal (0), obstruction (2) and off (4). The summary still has 5 count
-// slots (fan_config.h), so only these are shown. Any other slot that ever gets a count is shown too.
+// slots (fan_config.h), so only these are shown. Any other state that ever gets a count is shown too.
 const ACTIVE = {fan: [0, 2, 4]};
 const setKey = () => labels === LABEL_SETS.mafaulda ? 'mafaulda' : 'fan';
-// Colours stay with the state: the 3 known states first, then any other state seen in any message, in label order.
-function shown() {
-  const base = ACTIVE[setKey()] || labels.map((_, i) => i), seenNow = new Set();
-  S.summaries.forEach(x => x.counts.forEach((c, i) => { if (c > 0) seenNow.add(i); }));
-  S.alerts.forEach(x => seenNow.add(x.cls));
-  S.offloads.forEach(o => { if (o.cls !== null) seenNow.add(o.cls); });
-  return [...base, ...[...seenNow].filter(c => !base.includes(c)).sort((x, y) => x - y)];
+function shown(s) {
+  const out = [...(ACTIVE[setKey()] || labels.map((_, i) => i))];
+  (s ? s.counts : []).forEach((c, i) => { if (c > 0 && !out.includes(i)) out.push(i); });
+  return out.sort((x, y) => x - y);
 }
-const slot = c => 'k' + Math.min(4, Math.max(0, shown().indexOf(c)));
-const disp = c => c === 0 ? 'Healthy' : cap(name(c));
-
-// ---------- energy: measured when the board has the INA219, estimated when it sends nan ----------
-// laptop/energy_model.py at 5 V, in mA x s: window 45, mic +13.65, send 15, answer wait 15, no answer 200, alert or summary 15
+const disp = c => c === 0 ? 'healthy' : name(c);
+// Energy: measured when the board has the INA219, estimated when it sends nan (laptop/energy_model.py, 5 V,
+// in mA x s: window 45, mic +13.65, send 15, answer wait 15, no answer 200, alert or summary 15).
 function energy(s) {
   if (Number.isFinite(s.mJ)) return {mJ: s.mJ, est: false};
   const mic = s.version >= 4 ? s.steps[1] + s.steps[2] : 0;
-  const asks = s.version === 2 ? s.steps[2] : s.steps[2] + s.fails, answered = Math.max(0, asks - s.fails);
-  const reports = Math.max(0, s.msgs - asks);
+  const asks = s.version === 2 ? s.steps[2] : s.steps[2] + s.fails, answered = Math.max(0, asks - s.fails), reports = Math.max(0, s.msgs - asks);
   const q = s.n * 45 + mic * 13.65 + asks * 15 + answered * 15 + s.fails * 200 + reports * 15;
   return {mJ: s.n ? q * VOLTS / s.n : NaN, est: true};
 }
-const mjOf = s => energy(s).mJ;
+const ui = {feat: null, last: null, packets: []};
 
 // Listen in on each message after the connection code has handled it.
 const handleMessage = onMessage;
 onMessage = (topic, text) => {
   const before = S.summaries[S.summaries.length - 1];
   handleMessage(topic, text);
+  const f = text.trim().split(',');
   ui.last = {t: Date.now(), topic, text: text.trim()};
-  // the board's current window number, from messages sent now (a retained alert can be old, so it isn't used)
-  { const f = text.trim().split(','), id = topic === 'fan/features' ? +f[0] : topic === 'fan/summary' ? +f[1] : NaN;
-    if (Number.isFinite(id)) { ui.winId = id; ui.winT = Date.now(); } }
-  const pu = $('pulse'); pu.classList.remove('hit'); void pu.offsetWidth; pu.classList.add('hit');   // a visible blink on every message
-  if (topic === 'fan/summary') {
+  { const id = topic === 'fan/features' ? +f[0] : topic === 'fan/summary' ? +f[1] : NaN; if (Number.isFinite(id)) { ui.winId = id; ui.winT = Date.now(); } }
+  if (topic === 'fan/features') {
+    ui.feat = {t: Date.now(), id: +f[0], v: f.slice(2).map(Number)};
+    send(1, `question #${f[0]}`, '#A9E2FA');
+  } else if (topic === 'fan/verdict') send(-1, `answer: ${name(+f[1])}`, '#A9E2FA');
+  else if (topic === 'fan/alert') send(1, `alert: ${name(+f[1])}`, +f[1] === 0 ? '#7DEBCB' : '#FF8F7C');
+  else if (topic === 'fan/summary') {
+    send(1, 'summary', '#fff');
     const s = S.summaries[S.summaries.length - 1];
     if (s && s !== before) {
       const v = byVersion[s.version] ||= {n: 0, lap: 0, mJ: 0, mN: 0, est: false};
@@ -438,267 +421,307 @@ onMessage = (topic, text) => {
     }
   }
 };
+function send(dir, label, color) { if (!ui.quietStart) ui.packets.push({dir, label, color, p: 0}); if (ui.packets.length > 8) ui.packets.shift(); }
 
-// ---------------- drawing ----------------
+// ---------------- text, tables and charts ----------------
 let queued = false;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; render(); }); } }
-const seen = {};
+const seen = {};                 // redraw a part only when its data changed
 const changed = (k, sig) => seen[k] === sig ? false : (seen[k] = sig, true);
 const put = (id, text) => { const e = $(id); if (e && e.textContent !== text) e.textContent = text; };
-const ICON = {
-  ok: '<svg viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  fault: '<svg viewBox="0 0 16 16" fill="none"><path d="M8 3.5v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="8" cy="12.6" r="1.4" fill="currentColor"/></svg>',
-  off: '<svg viewBox="0 0 16 16" fill="none"><path d="M8 2.5v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4.6 5a5 5 0 1 0 6.8 0" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
-  wait: '<svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>'};
-const iconFor = c => c === 0 ? ICON.ok : name(c) === 'off' ? ICON.off : ICON.fault;
 
 function render() {
-  const a = S.state, s = S.summaries.at(-1), p = S.summaries.at(-2), names = labels.join();
-  const theme = document.documentElement.dataset.theme;
-  put('clock', new Date().toLocaleTimeString());
-  put('lastHeard', S.lastHeard ? ago(S.lastHeard) : 'not yet');
-
-  // fan state
+  const a = S.state, s = S.summaries[S.summaries.length - 1], names = labels.join();
+  document.documentElement.classList.toggle('good', !!a && a.cls === 0); document.documentElement.classList.toggle('bad', !!a && a.cls !== 0);
   if (a) {
-    const k = slot(a.cls);
-    put('stateName', disp(a.cls));
-    const ico = $('stateIco'); ico.className = 'ico ' + k; if (ico.dataset.c !== String(a.cls)) { ico.innerHTML = iconFor(a.cls); ico.dataset.c = a.cls; }
-    $('kState').style.borderLeftColor = `var(--${k})`;
-    put('stateHow', `${pct(a.conf)} sure, by ${STEP[a.step] || 'step ' + a.step}, #${a.id}`);
-    put('stateSince', `since ${clock(a.t)}`);
-  } else if (!$('stateIco').innerHTML) $('stateIco').innerHTML = ICON.wait;
-
-  // version
+    const n = a.cls === 0 ? 'Healthy' : cap(name(a.cls));
+    put('stateName', n); put('mini', n); $('stateName').style.setProperty('--n', Math.max(n.length, 5.5));
+    put('stateMeans', MEANS[name(a.cls)] || '');
+    $('sure').hidden = false; $('sure').firstChild.style.width = pct(a.conf);
+    put('stateHow', `${pct(a.conf)} sure, decided at window #${a.id} by ${STEP[a.step] || 'step ' + a.step}`);
+    put('stateSince', `Since ${clock(a.t)} (${ago(a.t)})`);
+  }
   if (s || S.requested) {
     const v = S.requested || s.version;
-    put('verName', `V${v}`); put('verDesc', cap(VDESC[v] || ''));
-    put('verWhen', S.requested ? 'switching' : ''); put('verNote', S.requested ? `Asked for V${S.requested}, the next summary confirms it` : '');
+    put('verName', `V${v}`); put('verDesc', S.requested ? 'asked for, confirmed by the next summary' : VDESC[v] || '');
   }
+  put('lastHeard', S.lastHeard ? ago(S.lastHeard) : 'Not yet');
+  put('winTotal', S.winTotal.toLocaleString());
   document.querySelectorAll('#vers button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === (S.requested || (s && s.version)))));
+  if (ui.last) {
+    put('lastMsg', `${ui.last.topic}  ${ui.last.text}`);
+    const sec = Math.round((Date.now() - ui.last.t) / 1000);
+    put('quiet', sec < 2 ? 'Message just arrived' : sec > 150 ? `Nothing for ${Math.floor(sec / 60)} min, check that the board is on` : `Wi-Fi quiet for ${sec} s, the chip is deciding alone`);
+  }
+  if (!$('conn').classList.contains('on') && !DEMO) put('quiet', 'Not connected to the broker, retrying');
+  const real = ui.feat && a && ui.feat.t >= a.t;
+  put('waveSource', real ? `Vibration drawn from the numbers in question #${ui.feat.id}, slowed down`
+    : a ? `Typical pattern for ${name(a.cls)}. The chip sends its numbers only when it asks.` : 'Waiting for the board');
 
-  // KPIs from the last summary
-  if (s && changed('kpi', s.t + '/' + s.last + names)) {
-    const e = energy(s), pe = p ? energy(p) : null;
-    $('mj').innerHTML = Number.isFinite(e.mJ) ? `${e.mJ.toFixed(0)}<small>mJ${e.est ? ' est.' : ''}</small>` : '–';
-    put('ma', e.est ? 'Estimated, no power meter' : `${s.mA.toFixed(1)} mA, measured`);
-    put('mjDelta', pe && Number.isFinite(pe.mJ) && Number.isFinite(e.mJ) ? `${e.mJ >= pe.mJ ? '▲' : '▼'} ${Math.abs(e.mJ - pe.mJ).toFixed(0)}` : '');
-    const lap = s.steps[2] / (s.n || 1), plap = p ? p.steps[2] / (p.n || 1) : null;
-    put('lap', pct(lap));
-    put('lapDelta', plap !== null ? `${lap >= plap ? '▲' : '▼'} ${Math.abs(Math.round(100 * (lap - plap)))} pts` : '');
-    put('fails', s.steps[2] + s.fails ? `${s.fails} of ${s.steps[2] + s.fails} unanswered` : 'No questions this summary');
-    $('msgs').innerHTML = `${(100 * s.msgs / s.n).toFixed(0)}<small>per 100</small>`;
-    put('ms', `${s.ms.toFixed(0)} ms per window`);
-    put('winTotal', S.winTotal.toLocaleString());
-    put('sumWhen', clock(s.t));
-    spark('spMj', S.summaries.map(mjOf)); spark('spLap', S.summaries.map(x => x.steps[2] / (x.n || 1))); spark('spMsg', S.summaries.map(x => x.msgs / (x.n || 1)));
-    ladder(s); counts(s);
-    put('eNote', e.est ? 'mJ, estimated, last 30 summaries' : 'mJ, measured, last 30 summaries');
+  if (s && changed('sum', s.t + '/' + s.last + names)) {
+    put('sumWhen', clock(s.t)); put('sumWins', `#${s.first} to #${s.last}`);
+    const e = energy(s), ok = !e.est;
+    put('mj', Number.isFinite(e.mJ) ? `${e.mJ.toFixed(0)} mJ${e.est ? ' est.' : ''}` : 'No reading'); put('ma', ok ? `${s.mA.toFixed(1)} mA` : 'No reading');
+    put('ms', `${s.ms.toFixed(0)} ms`); put('msgs', (100 * s.msgs / s.n).toFixed(1));
+    // a question that got no answer is not counted as step 3 (fan_monitor.ino): questions = step 3 + fails
+    put('fails', `${s.fails} of ${s.steps[2] + s.fails} questions`);
+    put('noMeter', ok ? '' : 'Estimated from the energy model: no power meter on the board yet.');
+    ladder(s);
+    const top = Math.max(1, ...s.counts), list = shown(s);
+    if (!$('counts').querySelector('u') || changed('cn', names + list.join())) { seen.cn = names + list.join(); $('counts').innerHTML = list.map(i => `<div class="${i ? '' : 'ok'}" data-i="${i}"><span>${esc(disp(i))}</span><b></b><u><i style="width:0"></i></u></div>`).join(''); $('counts').offsetWidth; }
+    [...$('counts').children].forEach(d => { const i = +d.dataset.i; d.querySelector('b').textContent = s.counts[i] ?? 0; d.querySelector('i').style.width = 100 * (s.counts[i] ?? 0) / top + '%'; });
   }
   const cur = S.requested || (s && s.version);
   if (changed('ver', cur + JSON.stringify(byVersion))) versions(cur);
-  energyChart(theme); stepsChart(theme);
-  timeline(names); logs(names); footer(); nextSummary(s);
-  if (!s) for (const id of ['ladder', 'counts']) { const e = $(id).querySelector('.empty'); if (e && e.textContent !== firstSummary()) e.textContent = firstSummary(); }
+  charts();
+  logs(names);
+  history(names);
+  nextSummary(s);
 }
 
-// Between summaries nothing arrives for about a minute (60 windows by default), so show how far along the next one is.
-// Before the first summary: the board sends one every 60 windows (default), at windows 60, 120, ...
-function firstSummary() {
-  if (!S.lastHeard) return 'Waiting for the board';
-  if (!ui.winT) return 'First summary within about 1 min (every 60 windows)';
-  const cur = ui.winId + Math.floor((Date.now() - ui.winT) / 1000), left = Math.max(0, Math.ceil(cur / 60) * 60 - cur);
-  $('nextBar').style.width = (100 * (60 - left) / 60) + '%';
-  return left ? `First summary in about ${left} s` : 'First summary due now';
-}
+// Nothing arrives between summaries (every 60 windows by default), so show how far along the next one is.
 function nextSummary(s) {
-  if (!s) { put('sumWins', firstSummary()); return; }
-  const done = Math.min(s.n, Math.floor((Date.now() - s.t) / (s.ms || 1000)));
-  const left = Math.max(0, Math.round((s.n - done) * (s.ms || 1000) / 1000));
-  put('sumWins', done >= s.n ? 'Next summary due now' : `Next summary in ${left} s (${done} of ${s.n})`);
+  if (!s) {
+    if (!S.lastHeard || !ui.winT) { put('nextSum', S.lastHeard ? 'within about 1 min' : 'Not known yet'); return; }
+    const cur = ui.winId + Math.floor((Date.now() - ui.winT) / 1000), left = Math.max(0, Math.ceil(cur / 60) * 60 - cur);
+    put('nextSum', left ? `in about ${left} s` : 'due now'); $('nextBar').style.width = (100 * (60 - left) / 60) + '%'; return;
+  }
+  const done = Math.min(s.n, Math.floor((Date.now() - s.t) / (s.ms || 1000))), left = Math.max(0, Math.round((s.n - done) * (s.ms || 1000) / 1000));
+  put('nextSum', done >= s.n ? 'due now' : `in ${left} s (${done} of ${s.n})`);
   $('nextBar').style.width = (100 * done / s.n) + '%';
 }
 
-function spark(id, vals) {
-  const el = $(id), w = 84, h = 30, ok = vals.map((v, i) => [i, v]).filter(p => Number.isFinite(p[1]));
-  if (ok.length < 2) { el.innerHTML = ''; return; }
-  const lo = Math.min(...ok.map(p => p[1])), hi = Math.max(...ok.map(p => p[1])), span = hi - lo || 1;
-  const x = i => w * i / Math.max(1, vals.length - 1), y = v => h - 3 - (h - 6) * (v - lo) / span;
-  const pts = ok.map(p => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(' '), l = ok.at(-1);
-  el.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  el.innerHTML = `<polyline points="${pts}"/><circle cx="${x(l[0])}" cy="${y(l[1])}" r="2.6"/>`;
-}
-
 function ladder(s) {
-  const e = energy(s), rows = [['Vibration only', 'on the chip, 1 s of shaking', '225 mJ'], ['Also listened', 'on the chip, +0.25 s of sound', '+68 mJ'], ['Asked the laptop', 'Wi-Fi round trip', '+150 mJ']];
-  $('ladder').innerHTML = rows.map((r, i) => `<div class="rung"><b>${r[0]}</b><span class="num">${pct(s.steps[i] / (s.n || 1))}</span>
-      <span class="note">${r[1]}, ${r[2]}</span><span class="cnt">${s.steps[i]} of ${s.n}</span><span class="track"><i style="width:${100 * s.steps[i] / (s.n || 1)}%;background:var(--s${i + 1})"></i></span></div>`).join('') +
-    `<div class="foot"><span>Average this summary</span><b>${Number.isFinite(e.mJ) ? e.mJ.toFixed(0) + ' mJ' + (e.est ? ' est.' : '') : '–'}</b></div>`;
-}
-
-function counts(s) {
-  const list = shown(s), tot = s.counts.reduce((x, y) => x + y, 0) || 1;
-  $('counts').innerHTML = list.map(c => `<div class="cr"><span class="nm"><i class="pip ${slot(c)}"></i>${esc(disp(c))}</span><span class="num">${s.counts[c] ?? 0}</span><span class="pc">${pct((s.counts[c] ?? 0) / tot)}</span>
-      <span class="track"><i class="${slot(c)}" style="width:${100 * (s.counts[c] ?? 0) / tot}%"></i></span></div>`).join('');
-  put('cntSub', `windows #${s.first} to #${s.last}`);
+  const per = Math.max(1, Math.ceil(s.n / 90)), cols = [...document.querySelectorAll('.step')];
+  put('dotIs', per === 1 ? 'one window' : `${per} windows`);
+  cols.forEach((c, i) => {
+    c.querySelector('strong').textContent = pct(s.steps[i] / (s.n || 1));
+    c.querySelector('.k').textContent = `${s.steps[i]} of ${s.n} windows`;
+    c.querySelector('.pile').innerHTML = '<i></i>'.repeat(Math.ceil(s.steps[i] / per));
+  });
+  if (CALM.matches || ui.quietStart) return;
+  // every dot starts on the ground and climbs only as far as its window had to
+  const tread = cols.map(c => c.querySelector('.tread').getBoundingClientRect());
+  let k = 0;
+  cols.forEach((c, i) => c.querySelectorAll('.pile i').forEach(d => {
+    const r = d.getBoundingClientRect(), at = j => `translate(${tread[j].left + 24 - r.left}px,${tread[j].top - 24 - r.top}px)`;
+    const path = [{transform: `translate(${tread[0].left - 30 - r.left}px,${tread[0].top - 24 - r.top}px)`, opacity: 0}];
+    for (let j = 0; j < i; j++) path.push({transform: at(j), opacity: 1});
+    path.push({transform: 'none', opacity: 1});
+    d.animate(path, {duration: 420 + 380 * i, delay: 14 * k++, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards'});
+  }));
 }
 
 function versions(cur) {
   const avg = v => byVersion[v] && byVersion[v].mN ? byVersion[v].mJ / byVersion[v].mN : NaN;
   const top = Math.max(1, ...[1, 2, 3, 4, 5].map(avg).filter(Number.isFinite));
   $('vrows').innerHTML = [1, 2, 3, 4, 5].map(v => { const d = byVersion[v], m = avg(v);
-    return `<tr class="${v === cur ? 'cur' : ''}"><td>V${v}</td><td class="how">${cap(VDESC[v])}</td>
-      <td>${Number.isFinite(m) ? `<div class="bar"><u><i style="width:${100 * m / top}%"></i></u><b>${m.toFixed(0)}${d.est ? ' est.' : ''}</b></div>` : '<span class="mute">Not run yet</span>'}</td>
+    return `<tr class="${v === cur ? 'cur' : ''}" title="V${v}: ${esc(VDESC[v])}"><td>V${v}</td>
+      <td>${Number.isFinite(m) ? `<div class="bar"><u><i style="width:${100 * m / top}%"></i></u><b>${m.toFixed(0)}${d.est ? ' est.' : ' mJ'}</b></div>` : '<span class="muted">Not run yet</span>'}</td>
       <td class="r">${d ? pct(d.lap / d.n) : ''}</td><td class="r">${d ? d.n.toLocaleString() : ''}</td></tr>`; }).join('');
 }
 
-// ---------- shared chart frame: the last 30 summaries, newest on the right ----------
-function frame(el) {
-  const w = el.clientWidth, h = el.clientHeight;
-  const L = 40, R = w - 6, T = 18, B = h - 22, gap = (R - L) / KEEP;
-  return {w, h, L, R, T, B, gap, x: i => L + gap * (i + KEEP - S.summaries.length) + gap / 2};
-}
-function tableView(el, head, rows) {
-  el.innerHTML = `<div class="scrollt"><table><thead><tr>${head.map((h, i) => `<th class="${i ? 'r' : ''}">${h}</th>`).join('')}</tr></thead><tbody>${
-    rows.slice().reverse().map(r => `<tr>${r.map((c, i) => `<td class="${i ? 'r' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-}
-function versionBands(f, v) {
-  let out = '', i = 0;
-  while (i < v.length) {
-    let j = i; while (j + 1 < v.length && v[j + 1].version === v[i].version) j++;
-    const x0 = f.x(i) - f.gap / 2, x1 = f.x(j) + f.gap / 2;
-    out += `<rect class="${(v[i].version % 2) ? 'vband' : ''}" fill="${(v[i].version % 2) ? '' : 'none'}" x="${x0}" y="${f.T - 16}" width="${x1 - x0}" height="${f.B - f.T + 16}"/>`;
-    if (x1 - x0 > 22) out += `<text class="vlab" x="${x0 + 5}" y="${f.T - 4}">V${v[i].version}</text>`;
-    if (i) out += `<line x1="${x0}" x2="${x0}" y1="${f.T - 16}" y2="${f.B}" stroke="var(--axis)"/>`;
-    i = j + 1;
-  }
-  return out;
-}
-const nice = v => { const m = Math.pow(10, Math.floor(Math.log10(v))), r = v / m; return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * m; };
-function tipAt(el, html, px, py) {
-  const tip = el.querySelector('.tip'); if (!tip) return;
-  if (html === null) { tip.style.opacity = 0; return; }
-  tip.innerHTML = html; tip.style.opacity = 1;
-  const w = el.clientWidth; tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, px + (px > w / 2 ? -tip.offsetWidth - 12 : 12))) + 'px';
-  tip.style.top = Math.max(0, py - tip.offsetHeight - 8) + 'px';
-}
-
-function energyChart(theme) {
-  const el = $('cMj'), v = S.summaries, sig = v.length + '/' + (v.length ? v.at(-1).t : firstSummary()) + el.clientWidth + 'x' + el.clientHeight + theme + !!ui.table.cMj + labels.join();
-  if (!el.clientWidth || !changed('cMj', sig)) return;
-  const vals = v.map(mjOf), est = v.some(x => energy(x).est);
-  if (!vals.some(Number.isFinite)) { el.innerHTML = `<p class="empty">${firstSummary()}</p>`; return; }
-  if (ui.table.cMj) { tableView(el, ['Time', 'Windows', 'Version', 'Energy per window'], v.map((x, i) => [clock(x.t), `#${x.first} to #${x.last}`, 'V' + x.version, `${vals[i].toFixed(0)} mJ${energy(x).est ? ' est.' : ''}`])); return; }
-  const f = frame(el), top = nice(Math.max(...vals.filter(Number.isFinite)) * 1.1), y = val => f.B - (f.B - f.T) * val / top;
-  const pts = vals.map((val, i) => Number.isFinite(val) ? [f.x(i), y(val)] : null).filter(Boolean), last = pts.at(-1);
-  const ticks = [0, top / 2, top];
-  el.innerHTML = `<svg role="img" aria-label="Energy per window for the last ${v.length} summaries, latest ${vals.at(-1).toFixed(0)} mJ${est ? ', estimated' : ''}">
-    ${versionBands(f, v)}
-    <g class="grid">${ticks.map(t => `<line x1="${f.L}" x2="${f.R}" y1="${y(t)}" y2="${y(t)}"/>`).join('')}</g>
-    <g class="axis">${ticks.map(t => `<text x="${f.L - 8}" y="${y(t) + 4}" text-anchor="end">${t.toFixed(0)}</text>`).join('')}
-      ${f.R - f.x(0) > 140 ? `<text x="${f.x(0)}" y="${f.h - 4}">${clock(v[0].t)}</text>` : ''}<text x="${f.R}" y="${f.h - 4}" text-anchor="end">${clock(v.at(-1).t)}</text></g>
-    <line class="base" x1="${f.L}" x2="${f.R}" y1="${f.B}" y2="${f.B}"/>
-    <polygon class="area" points="${pts[0][0]},${f.B} ${pts.map(q => q.join(',')).join(' ')} ${last[0]},${f.B}"/>
-    <polyline class="line" points="${pts.map(q => q.join(',')).join(' ')}"/>
-    <circle class="endpt" cx="${last[0]}" cy="${last[1]}" r="4.5"/>
-    <text x="${Math.min(last[0] + 8, f.R - 50)}" y="${last[1] - 10}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round">${vals.at(-1).toFixed(0)} mJ</text>
-    <g class="cross" style="display:none"><line y1="${f.T}" y2="${f.B}"/><circle r="4"/></g></svg><div class="tip"></div>`;
-  el.onpointermove = e => {
-    const r = el.getBoundingClientRect(), i = Math.round((e.clientX - r.left - f.L - f.gap / 2) / f.gap) - KEEP + v.length, cross = el.querySelector('.cross');
-    if (!cross || i < 0 || i >= v.length || !Number.isFinite(vals[i])) { if (cross) cross.style.display = 'none'; tipAt(el, null); return; }
-    cross.style.display = ''; cross.children[0].setAttribute('x1', f.x(i)); cross.children[0].setAttribute('x2', f.x(i)); cross.children[1].setAttribute('cx', f.x(i)); cross.children[1].setAttribute('cy', y(vals[i]));
-    tipAt(el, `<b>${vals[i].toFixed(0)} mJ${energy(v[i]).est ? ' est.' : ''}</b>V${v[i].version}, ${clock(v[i].t)}<br>windows #${v[i].first} to #${v[i].last}`, f.x(i), y(vals[i]));
-  };
-  el.onpointerleave = () => { const c = el.querySelector('.cross'); if (c) c.style.display = 'none'; tipAt(el, null); };
-}
-
-function stepsChart(theme) {
-  const el = $('cSteps'), v = S.summaries, sig = v.length + '/' + (v.length ? v.at(-1).t : firstSummary()) + el.clientWidth + 'x' + el.clientHeight + theme + !!ui.table.cSteps;
-  if (!el.clientWidth || !changed('cSteps', sig)) return;
-  if (!v.length) { el.innerHTML = `<p class="empty">${firstSummary()}</p>`; return; }
-  if (ui.table.cSteps) { tableView(el, ['Time', 'Version', 'Vibration only', 'Also listened', 'Asked the laptop'], v.map(x => [clock(x.t), 'V' + x.version, ...x.steps.map(k => pct(k / (x.n || 1)))])); return; }
-  const f = frame(el), y = val => f.B - (f.B - f.T) * val, bw = Math.max(3, Math.min(16, f.gap * .62));
-  const cols = v.map((x, i) => {
-    let acc = 0, parts = '';
-    x.steps.forEach((k, j) => {
-      if (!k) return;
-      const y0 = y(acc), y1 = y(acc + k / (x.n || 1)); acc += k / (x.n || 1);
-      const hgt = Math.max(1, y0 - y1 - (acc < .999 ? 2 : 0));
-      parts += `<rect class="f${j + 1}" x="${f.x(i) - bw / 2}" y="${y0 - hgt}" width="${bw}" height="${hgt}" rx="${acc >= .999 ? 2 : 0}"/>`;
-    });
-    return `<g class="col" data-i="${i}"><rect x="${f.x(i) - f.gap / 2}" y="${f.T}" width="${f.gap}" height="${f.B - f.T}" fill="transparent"/>${parts}</g>`;
-  }).join('');
-  el.innerHTML = `<svg role="img" aria-label="Share of windows decided at each step, for the last ${v.length} summaries">
-    ${versionBands(f, v)}
-    <g class="grid">${[0, .5, 1].map(t => `<line x1="${f.L}" x2="${f.R}" y1="${y(t)}" y2="${y(t)}"/>`).join('')}</g>
-    <g class="axis">${[0, .5, 1].map(t => `<text x="${f.L - 8}" y="${y(t) + 4}" text-anchor="end">${pct(t)}</text>`).join('')}
-      ${f.R - f.x(0) > 140 ? `<text x="${f.x(0)}" y="${f.h - 4}">${clock(v[0].t)}</text>` : ''}<text x="${f.R}" y="${f.h - 4}" text-anchor="end">${clock(v.at(-1).t)}</text></g>
-    ${cols}</svg><div class="tip"></div>`;
-  el.onpointermove = e => {
-    const g = e.target.closest('.col'); el.querySelectorAll('.col.on').forEach(c => c.classList.remove('on'));
-    if (!g) { tipAt(el, null); return; }
-    g.classList.add('on'); const x = v[+g.dataset.i];
-    tipAt(el, `<b>V${x.version}, ${clock(x.t)}</b>Vibration only ${pct(x.steps[0] / x.n)}<br>Also listened ${pct(x.steps[1] / x.n)}<br>Asked the laptop ${pct(x.steps[2] / x.n)}`, f.x(+g.dataset.i), f.T + 10);
-  };
-  el.onpointerleave = () => { el.querySelectorAll('.col.on').forEach(c => c.classList.remove('on')); tipAt(el, null); };
-}
-
-function timeline(names) {
-  if (!S.alerts.length) return;
-  const now = Date.now(), oldest = S.alerts.at(-1).t, from = Math.max(oldest, now - 600000);
-  const sig = names + S.alerts.length + '/' + Math.floor(now / 5000);
-  if (!changed('tl', sig)) return;
-  const parts = S.alerts.map((x, i) => ({x, a: Math.max(x.t, from), b: i ? S.alerts[i - 1].t : now})).filter(p => p.b > from).reverse();
-  const tot = {}; parts.forEach(p => { tot[p.x.cls] = (tot[p.x.cls] || 0) + (p.b - p.a); });
-  $('timeline').innerHTML = `<div class="tl">${parts.map(p => `<div class="${slot(p.x.cls)}" style="flex-grow:${Math.max(1, p.b - p.a)}" title="${esc(disp(p.x.cls))} from ${clock(p.x.t)}"></div>`).join('')}</div>
-    <div class="tlLab"><span>${clock(from)}</span><span>now</span></div>
-    <div class="tlKey">${Object.keys(tot).map(c => `<span class="nm"><i class="pip ${slot(+c)}"></i>${esc(disp(+c))} ${pct(tot[c] / (now - from || 1))}</span>`).join('')}</div>`;
-  put('tlSpan', now - from >= 599000 ? 'last 10 min' : `since ${clock(from)}`);
-}
-
 function logs(names) {
-  const offs = [...S.offloads.values()].reverse().slice(0, 60), late = o => o.cls === null && Date.now() - o.t > NO_ANSWER_MS;
-  put('nQ', offs.length ? ' ' + offs.length : ''); put('nA', S.alerts.length ? ' ' + S.alerts.length : '');
-  const showQ = ui.tab === 'q';
-  $('tQ').hidden = !showQ; $('tA').hidden = showQ;
-  $('logEmpty').hidden = showQ ? offs.length > 0 : S.alerts.length > 0;
-  put('logEmpty', showQ ? 'None yet. The chip asks only when it is unsure.' : 'None yet. An alert comes when 3 windows in a row agree on a new state.');
+  const offs = [...S.offloads.values()].reverse().slice(0, 50), late = o => o.cls === null && Date.now() - o.t > NO_ANSWER_MS;
+  $('offsEmpty').hidden = offs.length > 0; $('alertsEmpty').hidden = S.alerts.length > 0;
   if (changed('offs', names + offs.map(o => o.id + '/' + o.cls + late(o)).join())) {
     const newest = seen.offTop; seen.offTop = offs.length ? offs[0].t : 0;
-    $('offs').innerHTML = offs.map(o => `<tr class="${newest && o.t > newest ? 'new' : ''}"><td>${clock(o.t)}</td><td>#${o.id}</td><td class="r" title="${o.n > 12 ? 'vibration and sound' : 'vibration only'}">${o.n}</td>
-      <td class="${late(o) ? 'no' : ''}">${o.cls !== null ? `<span class="nm"><i class="pip ${slot(o.cls)}"></i>${esc(disp(o.cls))}</span>` : late(o) ? 'no answer' : 'waiting'}</td>
-      <td class="r">${o.conf !== null ? pct(o.conf) : ''}</td><td class="r wait">${o.wait !== null ? o.wait + ' ms' : ''}</td></tr>`).join('');
+    $('offs').innerHTML = offs.map(o => `<tr class="${newest && o.t > newest ? 'new' : ''}"><td>${clock(o.t)}</td><td>#${o.id}</td><td>${o.n}${o.n > 12 ? ' + sound' : ''}</td>
+      <td class="${late(o) ? 'no' : ''}">${o.cls !== null ? `<i class="tag ${o.cls === 0 ? 'ok' : ''}"></i>${esc(disp(o.cls))}` : late(o) ? 'no answer' : 'waiting…'}</td>
+      <td class="r">${o.conf !== null ? pct(o.conf) : ''}</td><td class="r">${o.wait !== null ? o.wait + ' ms' : ''}</td></tr>`).join('');
   }
   if (changed('alerts', names + S.alerts.map(x => x.id + '/' + x.t).join())) {
     const newest = seen.alTop; seen.alTop = S.alerts.length ? S.alerts[0].t : 0;
     $('alerts').innerHTML = S.alerts.map(x => `<tr class="${newest && x.t > newest ? 'new' : ''}"><td>${clock(x.t)}</td><td>#${x.id}</td>
-      <td><span class="nm"><i class="pip ${slot(x.cls)}"></i><b>${esc(disp(x.cls))}</b></span></td><td>${STEP[x.step] || x.step}</td><td class="r">${pct(x.conf)}</td></tr>`).join('');
+      <td><i class="tag ${x.cls === 0 ? 'ok' : ''}"></i><b>${esc(disp(x.cls))}</b></td><td>${STEP[x.step] || x.step}</td><td class="r">${pct(x.conf)}</td></tr>`).join('');
   }
 }
 
-function footer() {
-  if (!$('conn').classList.contains('on') && !DEMO) { put('quiet', 'Not connected to the broker, retrying'); return; }
-  if (!ui.last) { put('quiet', 'Connected, waiting for the board'); return; }
-  const sec = Math.round((Date.now() - ui.last.t) / 1000);
-  put('quiet', sec < 2 ? 'Message just arrived' : sec > 150 ? `Nothing for ${Math.floor(sec / 60)} min, check that the board is on` : `Wi-Fi quiet for ${sec} s, the chip is deciding on its own`);
-  put('lastMsg', `${ui.last.topic}  ${ui.last.text}`);
+function history() {
+  if (!S.alerts.length) return;
+  const W = $('hist').clientWidth, now = Date.now(), oldest = S.alerts[S.alerts.length - 1].t, from = Math.max(oldest, now - 600000);
+  const parts = S.alerts.map((x, i) => ({x, a: Math.max(x.t, from), b: i ? S.alerts[i - 1].t : now})).filter(p => p.b > from).reverse();
+  $('hist').innerHTML = parts.map(p => { const share = (p.b - p.a) / (now - from || 1), n = esc(disp(p.x.cls));
+    return `<div class="${p.x.cls === 0 ? 'ok' : ''}" style="flex-grow:${Math.max(1, p.b - p.a)}" title="${n}, from ${clock(p.x.t)}">${share * W > n.length * 9 + 22 ? n : ''}</div>`; }).join('');
+  $('histAxis').innerHTML = `<span>${clock(from)}</span><span>Now</span>`;
 }
 
-// ---------------- page controls (look only, nothing is sent) ----------------
-document.querySelectorAll('.tbl').forEach(b => b.addEventListener('click', () => {
-  ui.table[b.dataset.for] = !ui.table[b.dataset.for]; b.setAttribute('aria-pressed', String(ui.table[b.dataset.for])); b.textContent = ui.table[b.dataset.for] ? 'Chart' : 'Table'; draw();
-}));
-document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
-  ui.tab = b.dataset.tab; document.querySelectorAll('.tabs button').forEach(x => x.setAttribute('aria-selected', String(x === b))); seen.offs = seen.alerts = null; draw();
-}));
-function setTheme(t) {
-  document.documentElement.dataset.theme = t;
-  document.querySelectorAll('#theme button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
-  try { localStorage.setItem('fanTheme', t); } catch (e) { /* file:// in some browsers */ }
-  draw();
+function charts() {
+  const sig = S.summaries.length + '/' + (S.summaries.length ? S.summaries[S.summaries.length - 1].t : 0);
+  const v = S.summaries, mj = v.map(x => energy(x).mJ), est = v.some(x => energy(x).est), ok = mj.filter(Number.isFinite), hi = Math.max(...ok, 1) * 1.12;
+  put('mjTitle', est ? 'Battery per window (estimated)' : 'Battery per window');
+  lineChart('cMj', sig, mj, x => x.toFixed(0) + ' mJ', Math.ceil(hi / 50) * 50, 'nowMj');
+  lineChart('cLap', sig, v.map(x => 100 * x.steps[2] / (x.n || 1)), x => x.toFixed(0) + '%', 100, 'nowLap');
 }
-let savedTheme = null; try { savedTheme = localStorage.getItem('fanTheme'); } catch (e) { /* ignore */ }
-setTheme(q.get('theme') || savedTheme || 'dark');
-$('theme').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTheme(b.dataset.t); });
+const hover = {};
+function lineChart(id, sig, vals, fmt, top, nowId, none) {
+  const el = $(id), w = el.clientWidth, h = el.clientHeight;
+  if (!w || !changed(id, sig + '/' + w)) return;
+  const ok = vals.some(Number.isFinite), last = vals[vals.length - 1];
+  put(nowId, Number.isFinite(last) ? `Now ${fmt(last)}` : '');
+  if (!ok) { el.innerHTML = `<p class="empty">${vals.length && none ? none : 'Starts with the first summary.'}</p>`; return; }
+  const L = 2, R = w - 62, T = 8, B = h - 8, gap = (R - L) / (KEEP - 1);
+  const x = i => L + gap * (i + KEEP - vals.length), y = v => B - (B - T) * Math.min(v, top) / top;
+  const runs = []; let run = null;
+  vals.forEach((v, i) => { if (!Number.isFinite(v)) { run = null; return; } if (!run) runs.push(run = []); run.push([x(i), y(v)]); });
+  const pts = r => r.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  el.innerHTML = `<svg role="img" aria-label="${esc(nowId === 'nowMj' ? 'Battery per window' : 'Share of windows that asked the laptop')}, latest ${Number.isFinite(last) ? fmt(last) : 'no reading'}">
+    <clipPath id="${id}c"><rect x="0" y="-8" width="${R + 9}" height="${h + 16}"/></clipPath>
+    ${[0, .5, 1].map(k => `<line x1="${L}" x2="${R}" y1="${y(top * k)}" y2="${y(top * k)}" stroke="${k ? '#CBDEE3' : '#08303D'}"/><text x="${R + 14}" y="${y(top * k) + 5}">${fmt(top * k)}</text>`).join('')}
+    <g clip-path="url(#${id}c)"><g class="slide">${runs.map(r => `<polygon points="${r[0][0]},${B} ${pts(r)} ${r[r.length - 1][0]},${B}" fill="#C4E7F5" fill-opacity=".75"/><polyline points="${pts(r)}" fill="none" stroke="#0A6A8E" stroke-width="2.5" stroke-linejoin="round"/>`).join('')}
+    ${Number.isFinite(last) ? `<circle cx="${x(vals.length - 1)}" cy="${y(last)}" r="7" fill="#0A6A8E" stroke="#fff" stroke-width="3"/>` : ''}</g></g>
+    <g class="cross" style="display:none"><line y1="${T}" y2="${B}" stroke="#08303D"/><circle r="5" fill="#08303D"/></g></svg><div class="tip"></div>`;
+  if (vals.length > 1 && !CALM.matches && !ui.quietStart) {        // the line moves along as a new summary comes in
+    const g = el.querySelector('.slide'); g.style.transition = 'none'; g.style.transform = `translateX(${gap}px)`; g.getBoundingClientRect(); g.style.transition = ''; g.style.transform = '';
+  }
+  hover[id] = px => {
+    const cross = el.querySelector('.cross'), tip = el.querySelector('.tip');
+    const i = px === null ? -1 : Math.max(0, Math.min(vals.length - 1, Math.round((px - L) / gap) - KEEP + vals.length)), s = S.summaries[i];
+    if (!s || !Number.isFinite(vals[i])) { cross.style.display = 'none'; tip.style.opacity = 0; return; }
+    cross.style.display = ''; cross.children[0].setAttribute('x1', x(i)); cross.children[0].setAttribute('x2', x(i)); cross.children[1].setAttribute('cx', x(i)); cross.children[1].setAttribute('cy', y(vals[i]));
+    tip.innerHTML = `<b>${fmt(vals[i])}</b>${clock(s.t)}, V${s.version}<br>#${s.first} to #${s.last}`;
+    tip.style.opacity = 1; tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, x(i) + (x(i) > w / 2 ? -tip.offsetWidth - 14 : 14))) + 'px';
+  };
+}
+for (const id of ['cMj', 'cLap']) {
+  $(id).addEventListener('pointermove', e => hover[id] && hover[id](e.clientX - $(id).getBoundingClientRect().left));
+  $(id).addEventListener('pointerleave', () => hover[id] && hover[id](null));
+}
+
+// ---------------- the live scene: fan, vibration, Wi-Fi line ----------------
+const scene = $('scene'), g = scene.getContext('2d');
+// Shapes from laptop/sim_signals.py: height per axis, wavelength (px), second harmonic, knock, roughness, turning speed
+const SHAPE = {
+  normal: {amp: [.2, .19, .1], lam: 62, h2: 0, knock: 0, rough: .05, spin: 1}, imbalance: {amp: [.86, .8, .3], lam: 62, h2: 0, knock: 0, rough: .04, spin: 1},
+  obstruction: {amp: [.22, .2, .1], lam: 62, h2: 0, knock: .85, rough: .06, spin: .92}, blocked: {amp: [.2, .2, .12], lam: 74, h2: .2, knock: 0, rough: .42, spin: .8},
+  misalignment: {amp: [.42, .4, .34], lam: 62, h2: .9, knock: 0, rough: .05, spin: 1}, off: {amp: [0, 0, 0], lam: 62, h2: 0, knock: 0, rough: .035, spin: 0},
+  waiting: {amp: [0, 0, 0], lam: 62, h2: 0, knock: 0, rough: 0, spin: 0}};
+const N = 1600, PX = 95;         // samples kept per axis, pixels per second
+const buf = [0, 1, 2].map(() => new Float32Array(N)), mark = new Uint8Array(N);
+const live = {amp: [0, 0, 0], lam: 62, h2: 0, knock: 0, rough: 0, spin: 0}, noise = [0, 0, 0];
+let headAt = 0, phase = 0, turn = 0, carry = 0, sdTop = .05;
+
+function target() {
+  const t = SHAPE[stateKey()] || SHAPE.normal, f = ui.feat;
+  if (!f || !S.state || f.t < S.state.t || f.v.length < 9 || !f.v.every(Number.isFinite)) return t;
+  // a question carries real numbers: spread per axis sets the height, zero crossings the pitch, peak to spread the knocks
+  sdTop = Math.max(sdTop, f.v[0], f.v[1], f.v[2]);
+  const crest = f.v[3] / (f.v[0] || 1);
+  return {...t, amp: [0, 1, 2].map(i => Math.min(.9, .95 * Math.sqrt(f.v[i] / sdTop) * (stateKey() === 'off' ? .1 : 1))),
+    lam: Math.max(18, Math.min(130, 62 * .17 / Math.max(f.v[6], .02))), knock: Math.max(t.knock * .6, Math.min(.8, Math.max(0, crest - 7) / 8))};
+}
+function sample(t) {
+  const e = .035;
+  for (const k of ['lam', 'h2', 'knock', 'rough']) live[k] += (t[k] - live[k]) * e;
+  phase += 2 * Math.PI / live.lam;
+  const turnPart = (phase % (2 * Math.PI)) / (2 * Math.PI), hit = Math.exp(-turnPart * 9) * Math.sin(turnPart * 42);
+  headAt = (headAt + 1) % N;
+  for (let i = 0; i < 3; i++) {
+    live.amp[i] += (t.amp[i] - live.amp[i]) * e;
+    noise[i] = noise[i] * .55 + (Math.random() - .5) * .9;
+    const p = phase + [0, Math.PI / 2, .6][i];
+    buf[i][headAt] = live.amp[i] * (Math.sin(p) * (1 - .45 * live.h2) + live.h2 * .6 * Math.sin(2 * p)) + live.knock * [1, .65, .42][i] * hit + noise[i] * live.rough;
+  }
+  mark[headAt] = !S.state ? 0 : S.state.cls === 0 ? 1 : 2;
+}
+
+const css = getComputedStyle(document.documentElement), white = a => `rgba(255,255,255,${a})`;
+function drawFan(cx, cy, R, key, tint) {
+  const shake = key === 'imbalance' ? .035 * R : key === 'misalignment' ? .02 * R : key === 'obstruction' ? .014 * R : 0;
+  const a = turn * (key === 'misalignment' ? 2 : 1), F = R * 1.13, c = R * .2;
+  g.save(); g.translate(cx + Math.cos(a) * shake, cy + Math.sin(a) * shake);
+  // frame, duct and screw holes
+  g.beginPath(); g.roundRect(-F, -F, 2 * F, 2 * F, c); g.fillStyle = tint; g.fill(); g.fillStyle = white(.1); g.fill(); g.lineWidth = 1.5; g.strokeStyle = white(.7); g.stroke();
+  for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { g.beginPath(); g.arc(x * F * .85, y * F * .85, R * .07, 0, 7); g.fillStyle = 'rgba(0,0,0,.35)'; g.fill(); g.lineWidth = 1; g.strokeStyle = white(.55); g.stroke(); }
+  g.beginPath(); g.arc(0, 0, R, 0, 7); g.fillStyle = 'rgba(0,0,0,.42)'; g.fill(); g.strokeStyle = white(.4); g.stroke();
+  g.strokeStyle = white(.13); g.lineWidth = R * .05;
+  for (let i = 0; i < 4; i++) { const b = Math.PI / 4 + i * Math.PI / 2; g.beginPath(); g.moveTo(Math.cos(b) * R * .3, Math.sin(b) * R * .3); g.lineTo(Math.cos(b + .25) * R * .99, Math.sin(b + .25) * R * .99); g.stroke(); }
+  // seven blades, lit from the top left
+  const r0 = R * .33, r1 = R * .955, wide = 2 * Math.PI / 7 * .8, sweep = .62, P = (r, t) => [Math.cos(t) * r, Math.sin(t) * r];
+  for (let i = 0; i < 7; i++) {
+    const t = turn + i * 2 * Math.PI / 7, lit = .5 + .5 * Math.cos(t + sweep + wide / 2 + 2.2);
+    const [x0, y0] = P(r0, t), [x1, y1] = P(r1, t + sweep), [x2, y2] = P(r1, t + sweep + wide), [x3, y3] = P(r0, t + wide * .95);
+    const gr = g.createLinearGradient(x1, y1, x2, y2); gr.addColorStop(0, white(.6 + .38 * lit)); gr.addColorStop(1, white(.16 + .26 * lit));
+    g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(...P(r1 * .72, t + sweep * .25), x1, y1); g.arc(0, 0, r1, t + sweep, t + sweep + wide); g.quadraticCurveTo(...P(r1 * .72, t + wide + sweep * .25), x3, y3);
+    g.closePath(); g.fillStyle = gr; g.fill();
+  }
+  if (key === 'imbalance') { g.beginPath(); g.arc(...P(r1 * .78, turn + sweep + wide * .5), R * .085, 0, 7); g.fillStyle = '#F0604D'; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke(); }
+  // hub, with a paint mark that shows the turning
+  g.beginPath(); g.arc(0, 0, R * .36, 0, 7); g.fillStyle = tint; g.fill(); g.fillStyle = white(.12); g.fill(); g.strokeStyle = white(.7); g.lineWidth = 1.5; g.stroke();
+  g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, R * .285, turn, turn + .8); g.strokeStyle = css.getPropertyValue('--state'); g.lineWidth = R * .035; g.stroke(); g.lineCap = 'butt';
+  if (key === 'obstruction') { g.save(); g.rotate(-.78); g.fillStyle = '#F0604D'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(R * .72, -R * .035, R * .62, R * .07, R * .02); g.fill(); g.stroke(); g.restore(); }
+  if (key === 'blocked') {       // a card over the lower half stops the air
+    g.beginPath(); g.roundRect(-F * 1.05, R * .1, 2.1 * F, F * 1.02, R * .06); g.globalAlpha = .94; g.fillStyle = tint; g.fill(); g.globalAlpha = 1; g.strokeStyle = '#FF8F7C'; g.lineWidth = 2; g.stroke();
+    g.save(); g.clip(); g.lineWidth = 1.5; g.globalAlpha = .5; g.beginPath(); for (let x = -3 * F; x < 2 * F; x += R * .13) { g.moveTo(x, F * 1.2); g.lineTo(x + F * 1.3, -F * .1); } g.stroke(); g.restore();
+  }
+  g.restore();
+}
+
+const LINES = 37, OFF = '#FF8F7C', FINE = '#7DEBCB', IDLE = '#DCEBF0';
+const air = Array.from({length: 34}, () => ({x: Math.random(), i: Math.floor(Math.random() * LINES), v: .7 + Math.random() * .7}));
+let prev = 0;
+function paint(now) {
+  const dt = Math.min(.05, (now - prev) / 1000 || 0); prev = now;
+  const w = scene.clientWidth, h = scene.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+  if (!w || !h) return;
+  if (scene.width !== Math.round(w * dpr) || scene.height !== Math.round(h * dpr)) { scene.width = Math.round(w * dpr); scene.height = Math.round(h * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const key = stateKey(), t = target(), big = innerWidth >= 1080, gut = $('state').offsetLeft, tint = getComputedStyle($('live')).backgroundColor;
+  carry += dt * PX; while (carry >= 1) { sample(t); carry--; }
+  live.spin += (t.spin - live.spin) * Math.min(1, dt * 1.6); turn += dt * live.spin * 3.6;
+  const wire = big ? document.querySelector('.base').offsetTop - 34 : h - 58, top = big ? 44 : 24, bottom = wire - 50, mid = (top + bottom) / 2, tall = bottom - top;
+  const R = Math.min(tall * .4, w * (big ? .132 : .19)), cx = big ? w * .47 : gut + R * 1.16, x0 = cx + R * 1.13;
+
+  // The air: every line is a mix of the X, Y and Z vibration, newest at the fan.
+  const paintAt = g.createLinearGradient(x0, 0, w, 0), len = w - x0, col = m => m === 2 ? OFF : m === 1 ? FINE : IDLE;
+  let m0 = mark[headAt]; paintAt.addColorStop(0, col(m0));
+  for (let k = 1; k < len; k++) { const m = mark[(headAt - k + N) % N]; if (m !== m0) { const p = Math.min(1, k / len); paintAt.addColorStop(p, col(m0)); paintAt.addColorStop(Math.min(1, p + .012), col(m)); m0 = m; } }
+  const open = k => { const e = Math.min(1, k / (len * .55)); return e * e * (3 - 2 * e); };
+  const at = (i, k) => { const u = i / (LINES - 1) * 2, lo = Math.min(1, Math.floor(u)), mix = u - lo, j = (headAt - k + N) % N;
+    const v = buf[lo][j] * (1 - mix) + buf[lo + 1][j] * mix, o = open(k);
+    return mid + (i / (LINES - 1) - .5) * (R * 1.7 + (tall * .8 - R * 1.7) * o) - Math.max(-1.1, Math.min(1.1, v)) * tall * (.05 + .055 * o); };
+  g.strokeStyle = paintAt; g.lineJoin = 'round';
+  for (let i = 0; i < LINES; i++) {
+    const axis = i % ((LINES - 1) / 2) === 0; g.lineWidth = axis ? 2.6 : 1; g.globalAlpha = axis ? 1 : .42;
+    g.beginPath(); g.moveTo(x0 - 4, at(i, 0)); for (let k = 0; k + carry < len + 4; k += 2) g.lineTo(x0 + k + carry, at(i, k)); g.stroke();
+  }
+  // specks carried by the air: they stop when the fan stops
+  g.fillStyle = '#fff'; g.globalAlpha = .9;
+  for (const p of air) { p.x += dt * p.v * live.spin * PX * 1.7 / len; if (p.x > 1) { p.x = 0; p.i = Math.floor(Math.random() * LINES); } const k = Math.floor(p.x * len); g.globalAlpha = .9 * Math.min(1, live.spin * 1.5); g.beginPath(); g.arc(x0 + k, at(p.i, k), 2.1, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  // axis names on the right edge
+  g.font = '600 14px Archivo,sans-serif'; g.textAlign = 'right';
+  ['X axis', 'Y axis', 'Z axis'].forEach((n, i) => { const y = mid + (i / 2 - .5) * tall * .8, tw = g.measureText(n).width, x = w - (big ? gut : 14); g.fillStyle = tint; g.beginPath(); g.roundRect(x - tw - 20, y - 14, tw + 20, 28, 14); g.fill(); g.strokeStyle = white(.45); g.lineWidth = 1; g.stroke(); g.fillStyle = '#fff'; g.fillText(n, x - 10, y + 5); });
+
+  drawFan(cx, mid, R, key, tint);
+  // the vibration sensor, taped to the frame
+  g.fillStyle = '#fff'; g.beginPath(); g.roundRect(x0 - R * .15, mid - R * .13, R * .2, R * .26, 4); g.fill(); g.fillStyle = tint; g.fillRect(x0 - R * .09, mid - R * .05, R * .08, R * .1);
+
+  // the Wi-Fi line: flat while the chip decides alone
+  const a = gut, b = w - gut, cap1 = wire + (big ? 49 : 36); g.strokeStyle = white(.4); g.lineWidth = 1.5; g.beginPath();
+  const xs = ui.packets.map(p => a + 44 + (b - a - 100) * (p.dir > 0 ? p.p : 1 - p.p));
+  for (let x = a + 36; x <= b - 48; x += 3) { let y = wire; for (const px of xs) { const d = (x - px) / 30; if (Math.abs(d) < 3) y -= Math.sin((x - px) / 5) * 11 * Math.exp(-d * d * 2); } x === a + 36 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke();
+  ui.packets.forEach((p, i) => {
+    const x = xs[i]; g.fillStyle = p.color; g.beginPath(); g.arc(x, wire, 8, 0, 7); g.fill();
+    if (!xs.some((o, j) => j > i && Math.abs(o - x) < 140)) { g.font = '600 15px Archivo,sans-serif'; g.textAlign = x < a + 100 ? 'left' : x > b - 110 ? 'right' : 'center'; g.fillStyle = '#fff'; g.fillText(p.label, x, wire - 20); }
+    p.p += dt / 1.6;
+  });
+  ui.packets = ui.packets.filter(p => p.p < 1);
+  g.strokeStyle = '#fff'; g.lineWidth = 1.5;
+  g.beginPath(); g.roundRect(a + 3, wire - 11, 22, 22, 3); g.rect(a + 9, wire - 5, 10, 10);
+  for (const d of [-6, 0, 6]) { g.moveTo(a + 14 + d, wire - 11); g.lineTo(a + 14 + d, wire - 16); g.moveTo(a + 14 + d, wire + 11); g.lineTo(a + 14 + d, wire + 16); } g.stroke();
+  g.beginPath(); g.roundRect(b - 34, wire - 12, 28, 19, 3); g.moveTo(b - 40, wire + 12); g.lineTo(b, wire + 12); g.stroke();
+  g.font = '14px Archivo,sans-serif'; g.fillStyle = white(.8); g.textAlign = 'left'; g.fillText('Chip', a, cap1); g.textAlign = 'right'; g.fillText('Laptop', b, cap1);
+}
+const stageSeen = () => scrollY < $('live').offsetHeight;
+function loop(now) { if (stageSeen()) paint(now); else prev = now; if (!CALM.matches) requestAnimationFrame(loop); }
+for (let i = 0; i < N; i++) sample(target());
+requestAnimationFrame(loop);
+if (CALM.matches) setInterval(() => { for (let i = 0; i < N; i++) sample(target()); ui.packets = []; paint(performance.now()); }, 1000);
+
+// ---------------- header: turns white once the live view has scrolled away ----------------
+function spy() { document.querySelector('header').classList.toggle('past', scrollY > $('live').offsetHeight * .6); }
+addEventListener('scroll', spy, {passive: true}); addEventListener('resize', spy); spy();
 document.addEventListener('click', e => { if (!$('settings').contains(e.target)) $('settings').open = false; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('settings').open = false; });
 
@@ -706,13 +729,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') $('settings'
 function startDemo() {
   const R = Math.random, D = {id: 0, truth: 0, version: 5, cand: -1, agree: 0, pub: -1, hold: 0, story: true, s: null};
   const say = (t, m) => onMessage(t, m), blank = () => ({first: D.id + 1, n: 0, st: [0, 0, 0], c: [0, 0, 0, 0, 0], fails: 0, msgs: 0, mJ: 0, ms: 0});
-  const live = () => setKey() === 'fan' ? ACTIVE.fan : labels.map((_, i) => i);      // the states the board can report
   const F = {normal: [.0085, .0082, .0048, .19], imbalance: [.036, .035, .011, .17], obstruction: [.0125, .0098, .0062, .27], blocked: [.0112, .0108, .0083, .34], off: [.004, .004, .004, .5], misalignment: [.021, .02, .016, .33]};
   const summary = () => { const s = D.s; if (!s.n) return; const ms = s.ms / s.n; say('fan/summary', [s.first, D.id, D.version, s.n, ...s.st, ...s.c, s.fails, s.msgs + 1, (s.mJ / s.n / (5 * ms / 1000)).toFixed(2), ms.toFixed(0)].join()); D.s = blank(); };
   const feats = n => { const f = F[labels[D.truth]] || F.normal, j = v => v * (.88 + R() * .24), sd = f.slice(0, 3).map(j), cr = labels[D.truth] === 'obstruction' ? 11 : 5; return [...sd, ...sd.map(v => v * cr), j(f[3]), j(f[3]), j(f[3]), j(.006), j(.03), j(.004), j(.09), j(.4), j(.3), j(.05)].slice(0, n).map(v => v.toPrecision(4)); };
   D.s = blank();
   function windowTick(fast) {
-    D.id++; const v = D.version, r = R(), L = live();
+    D.id++; const v = D.version, r = R();
+    const L = shown(null);
     if (D.story && ++D.hold > (D.truth ? 26 : 40)) { D.hold = 0; const faults = L.filter(k => k); D.truth = D.truth ? 0 : faults[(D.next = ((D.next ?? -1) + 1) % faults.length)]; bar(); }
     const step = v === 1 ? 1 : v === 2 ? 3 : v === 3 ? (r < .85 ? 1 : 3) : v === 4 ? (r < .68 ? 1 : r < .93 ? 2 : 3) : (r < .74 ? 1 : r < .97 ? 2 : 3);
     const cls = R() < .955 ? D.truth : L[Math.floor(R() * L.length)], conf = .62 + R() * .36, id = D.id, s = D.s, n = v < 4 ? 12 : 16;
@@ -722,15 +745,16 @@ function startDemo() {
     if (D.agree >= 3 && cls !== D.pub) { D.pub = cls; s.msgs++; say('fan/alert', `${id},${cls},${conf.toFixed(3)},${step}`); }
     if (s.n >= 20) summary();
   }
-  const bar = () => { $('demoFaults').innerHTML = live().map(i => `<button type="button" data-k="${i}" aria-pressed="${i === D.truth}">${esc(disp(i))}</button>`).join(''); };
+  const bar = () => { $('demoFaults').innerHTML = shown(null).map(i => `<button type="button" data-k="${i}" aria-pressed="${i === D.truth}">${esc(cap(disp(i)))}</button>`).join(''); };
   $('demoFaults').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { D.truth = +b.dataset.k; D.story = false; bar(); } });
   $('labels').addEventListener('change', () => { D.truth = 0; D.cand = D.pub = -1; bar(); });
   client = {close() {}, publish(t, m) { const v = +m.slice(1); setTimeout(() => { summary(); D.version = v; }, 300); return true; }};
   $('ws').disabled = true; $('conn').classList.add('on'); $('connText').textContent = 'demo data'; $('demoBar').hidden = false; bar();
+  document.documentElement.style.setProperty('--demo', $('demoBar').offsetHeight + 'px');
   // start with a few minutes already on screen
   const clockNow = Date.now, t1 = clockNow(), total = 498; ui.quietStart = true;
   for (let i = 0; i < total; i++) { Date.now = () => t1 - (total - i) * 1000; D.version = i < 80 ? 1 : i < 160 ? 2 : i < 240 ? 3 : i < 340 ? 4 : 5; windowTick(true); }
-  Date.now = clockNow;
+  Date.now = clockNow; for (let i = 0; i < N; i++) sample(target());
   requestAnimationFrame(() => requestAnimationFrame(() => { ui.quietStart = false; }));
   setInterval(windowTick, 500);
 }
