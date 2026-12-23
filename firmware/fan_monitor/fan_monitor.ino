@@ -134,7 +134,7 @@ static bool checkAlert(int cls, float conf, int step) {
     redSuspect(false);
     digitalWrite(PIN_LED_RED, cls > 0);                 // light first, so light and beeps change together
     beep(cls > 0 ? 3 : 1, 250);                         // the alarm: 3 beeps = fault, 1 beep = back to normal
-    bool sent = netPublish("fan/alert", msg);
+    bool sent = netPublish("fan/alert", msg, true);    // retained: a dashboard opened later sees the state
     Serial.printf("ALERT window %lu: fan is now %s (conf %.2f, step %d, %d windows agreed)  [%s]\n",
                   (unsigned long)winId, cls < N_LABELS ? LABELS[cls] : "?", conf, step, ALERT_AGREE,
                   sent ? "sent to laptop" : "laptop not connected");

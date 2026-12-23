@@ -119,7 +119,9 @@ static bool offload(uint32_t id, const float *f, int n, int &cls, float &conf) {
 }
 
 // Sends one small message (alert or summary). Returns true if it went out.
-static bool netPublish(const char *topic, const char *msg) {
+// retain: the broker keeps the last one and hands it to anyone who connects later
+// (used for alerts, so a dashboard opened later still shows the fan's state).
+static bool netPublish(const char *topic, const char *msg, bool retain = false) {
   if (!mqttEnsure()) return false;
-  return mqtt.publish(topic, msg);
+  return mqtt.publish(topic, msg, retain);
 }
