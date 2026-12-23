@@ -113,7 +113,7 @@ static void sendSummary() {
   for (int i = 0; i < N_LABELS; i++) k += snprintf(msg + k, sizeof(msg) - k, ",%d", sumCls[i]);
   float avgMa = sumMs > 0 ? (float)(sumQ / sumMs) : NAN;
   snprintf(msg + k, sizeof(msg) - k, ",%d,%d,%.2f,%.0f", sumFails, sumMsgs + 1, avgMa, sumMs / sumN);
-  bool sent = netPublish("fan/summary", msg);
+  bool sent = netPublish("fan/summary", msg, true);   // retained: a page opened later still gets the last one
   Serial.printf("SUMMARY windows %lu-%lu  v%d  steps 1/2/3: %d/%d/%d  normal %d imbalance %d obstruction %d "
                 "blocked %d off %d  no answer %d  radio %d  %.1f mA  %.0f ms  [%s]\n",
                 (unsigned long)sumFirst, (unsigned long)winId, version, sumSteps[0], sumSteps[1], sumSteps[2],
@@ -211,6 +211,7 @@ static void readButtons() {
 
 void setup() {
   Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);   // if nothing on the laptop reads the USB, drop prints instead of waiting (it made each window ~3.6 s)
   delay(1500);
   pinMode(PIN_LED_RED, OUTPUT);
   pinMode(PIN_LED_GREEN, OUTPUT);
@@ -290,7 +291,7 @@ static void runWindow() {
   float conf = 0;
   bool fail = false;
 
-  if (demo) Serial.printf("\n--- window %lu  (v%d, t %.2f, u %.2f) ---\n", (unsigned long)winId, version, t, u);
+  if (demo) Serial.printf("\n--- window %lu  (v%d, t %.2f, u %.2f)  failed reads %d ---\n", (unsigned long)winId, version, t, u, accFails);
   demoNumbers("vibration, 12 numbers", 0, N_ACC_FEAT);
 
   if (version == 2) {                                   // every window to the laptop, 12 numbers

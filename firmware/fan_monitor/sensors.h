@@ -69,6 +69,7 @@ static bool sensorsBegin() {
 }
 
 // One second of vibration, 1,000 samples, evenly spaced.
+static int accFails = 0;                              // failed reads in the last window (shown in the demo printout)
 static bool captureAccel() {
   const uint32_t period = 1000000UL / ACC_HZ;
   uint32_t t = micros();
@@ -83,6 +84,7 @@ static bool captureAccel() {
     }
     if (i % 50 == 0) inaTick();
   }
+  accFails = fails;
   return fails < ACC_N / 10;
 }
 
