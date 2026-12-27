@@ -75,7 +75,8 @@ The data (`data/`) isn't in git: `python ml/download_mafaulda.py` and `python ml
 ## Status
 
 - **Done:** the software proof (Phases 1 to 4), alerts, the model study, the full-system simulation, the C export for the board (checked with a real ESP32 S3 compile: 79% of flash), and the dashboard.
-- **Next (Phase 5, the proof of concept):** record our own fan, rerun the proof on it (`python ml/run_all.py --dataset fan`), run the board live, and check it against the software's prediction (`ml/check_hardware.py`). The steps are in [ml/HANDOVER.md](ml/HANDOVER.md).
+- **Hardware demo (Phase 5):** works live with 3 states (normal, obstruction, off). Setup, findings, how to run the demo and fixes: [docs/HARDWARE_DEMO.md](docs/HARDWARE_DEMO.md).
+- **Phase 5 steps:** record our own fan, rerun the proof on it (`python ml/run_all.py --dataset fan`), run the board live, and check it against the software's prediction (`ml/check_hardware.py`). The steps are in [ml/HANDOVER.md](ml/HANDOVER.md).
 
 ## Working together
 
